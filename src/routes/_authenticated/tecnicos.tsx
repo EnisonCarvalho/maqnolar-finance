@@ -16,15 +16,16 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { TeamUsersSection } from "@/components/team-users-section";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export const Route = createFileRoute("/_authenticated/tecnicos")({
   head: () => ({
     meta: [
-      { title: "Técnicos — MaqnoLar Financeiro" },
-      { name: "description", content: "Cadastro e gestão dos técnicos parceiros da MaqnoLar." },
-      { property: "og:title", content: "Técnicos — MaqnoLar Financeiro" },
-      { property: "og:description", content: "Cadastro e gestão dos técnicos parceiros da MaqnoLar." },
+      { title: "Gestão de Equipe — MaqnoLar Financeiro" },
+      { name: "description", content: "Cadastro, acesso e permissões da equipe da MaqnoLar." },
+      { property: "og:title", content: "Gestão de Equipe — MaqnoLar Financeiro" },
+      { property: "og:description", content: "Cadastro, acesso e permissões da equipe da MaqnoLar." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
     ],
@@ -53,6 +54,7 @@ function TechniciansPage() {
   const [search, setSearch] = useState("");
   const [editing, setEditing] = useState<Technician | null>(null);
   const [adding, setAdding] = useState(false);
+  const [showInactive, setShowInactive] = useState(false);
 
   if (!session?.isAdmin) {
     return <p className="text-muted-foreground">Esta área é exclusiva para administradores.</p>;
@@ -61,10 +63,23 @@ function TechniciansPage() {
   const term = search.trim().toLowerCase();
   const filtered = (data ?? []).filter(
     (t) =>
-      !term ||
+      (showInactive || t.active) &&
+      (!term ||
       t.full_name.toLowerCase().includes(term) ||
-      (t.phone ?? "").toLowerCase().includes(term),
+      (t.phone ?? "").toLowerCase().includes(term)),
   );
+
+  async function deleteMember(t: Technician) {
+    if (!window.confirm(`Excluir ${t.full_name} da equipe? O acesso será revogado e o histórico de OS, acertos e financeiro fica preservado.`)) return;
+    const { error } = await supabase.from("technicians").update({ active: false }).eq("id", t.id);
+    if (error) { toast.error(error.message); return; }
+    if (t.profile_id) {
+      const { error: e2 } = await supabase.rpc("set_user_active", { _target: t.profile_id, _active: false });
+      if (e2) toast.error(e2.message);
+    }
+    toast.success(`${t.full_name} desligado da equipe.`);
+    qc.invalidateQueries();
+  }
 
   async function toggleActive(t: Technician, active: boolean) {
     const { error } = await supabase.from("technicians").update({ active }).eq("id", t.id);
@@ -77,7 +92,7 @@ function TechniciansPage() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-semibold md:text-3xl">Técnicos</h1>
+          <h1 className="text-2xl font-semibold md:text-3xl">Gestão de Equipe</h1>
           <p className="mt-1 text-muted-foreground">
             Técnicos parceiros da MaqnoLar. Todos atendem os mesmos equipamentos e serviços do catálogo geral.
           </p>
@@ -87,12 +102,17 @@ function TechniciansPage() {
         </Button>
       </div>
 
-      <div className="max-w-sm">
+      <div className="flex flex-wrap items-center gap-4">
+      <div className="w-full max-w-sm">
         <Input
           placeholder="Pesquisar por nome ou telefone..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
+      </div>
+      <label className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Switch checked={showInactive} onCheckedChange={setShowInactive} />Mostrar desligados
+      </label>
       </div>
 
       {/* Cartões no celular */}
@@ -118,7 +138,7 @@ function TechniciansPage() {
               </p>
               <div className="mt-2 flex gap-2">
                 <Button size="sm" variant="outline" className="flex-1" onClick={() => setEditing(t)}><Pencil className="mr-1 h-4 w-4" />Editar</Button>
-                {t.active && <Button size="sm" variant="outline" className="flex-1 text-destructive" onClick={() => { if (window.confirm(`Remover ${t.full_name}? O técnico será desativado e o histórico fica preservado.`)) void toggleActive(t, false); }}><Trash2 className="mr-1 h-4 w-4" />Remover</Button>}
+                {t.active && <Button size="sm" variant="outline" className="flex-1 text-destructive" onClick={() => void deleteMember(t)}><Trash2 className="mr-1 h-4 w-4" />Excluir membro</Button>}
               </div>
             </div>
           ))
@@ -168,7 +188,7 @@ function TechniciansPage() {
                       <Pencil className="h-4 w-4" />
                     </Button>
                     {t.active && (
-                      <Button variant="ghost" size="icon" aria-label={`Remover ${t.full_name}`} onClick={() => { if (window.confirm(`Remover ${t.full_name}? O técnico será desativado e o histórico das OS e acertos fica preservado.`)) void toggleActive(t, false); }}>
+                      <Button variant="ghost" size="icon" aria-label={`Excluir membro ${t.full_name}`} onClick={() => void deleteMember(t)}>
                         <Trash2 className="h-4 w-4" />
                       </Button>
                     )}
@@ -191,6 +211,10 @@ function TechniciansPage() {
         technician={editing ?? undefined}
         onDone={() => qc.invalidateQueries({ queryKey: ["technicians"] })}
       />
+
+      <div className="border-t pt-6">
+        <TeamUsersSection />
+      </div>
     </div>
   );
 }

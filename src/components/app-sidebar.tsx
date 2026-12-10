@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, CalendarClock, HardHat, Wrench, Percent, Handshake, TrendingUp,
   TrendingDown, Landmark, LineChart, Megaphone, Briefcase, PiggyBank, FileBarChart, History,
-  ShieldCheck, Settings, UserPlus, UserCog, LogOut, type LucideIcon,
+  ShieldCheck, Settings, UserPlus, LogOut, type LucideIcon,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
@@ -26,8 +26,7 @@ const adminGroups: { label: string; items: Item[] }[] = [
       { label: "Clientes", icon: Users, to: "/clientes" },
       { label: "Atendimentos", icon: CalendarClock, to: "/atendimentos" },
       { label: "Agenda", icon: CalendarClock, to: "/agenda" },
-      { label: "Usuários e permissões", icon: UserCog, to: "/usuarios" },
-      { label: "Equipe e permissões", icon: HardHat, to: "/tecnicos" },
+      { label: "Gestão de Equipe", icon: HardHat, to: "/tecnicos" },
       { label: "Equipamentos e serviços", icon: Wrench, to: "/equipamentos" },
     ],
   },

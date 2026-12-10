@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { Pencil, Plus } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { formatBRL, parseBRLToCents } from "@/lib/format";
@@ -208,6 +208,9 @@ function EquipmentDialog({
 }) {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("");
+  useEffect(() => {
+    if (open) setName(equipment?.name ?? "");
+  }, [open, equipment?.id, equipment?.name]);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -233,7 +236,7 @@ function EquipmentDialog({
         onOpenChange(o);
       }}
     >
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{equipment ? `Editar ${equipment.name}` : "Adicionar equipamento"}</DialogTitle>
         </DialogHeader>
@@ -246,8 +249,100 @@ function EquipmentDialog({
             {busy ? "Salvando..." : "Salvar"}
           </Button>
         </form>
+        {equipment && <EquipmentPriceSection equipment={equipment} onDone={onDone} />}
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** Tabela de preços de referência por equipamento (consulta interna/orçamentos). Usa o catálogo de serviços existente. */
+function EquipmentPriceSection({ equipment, onDone }: { equipment: EquipmentType; onDone: () => void }) {
+  const qc = useQueryClient();
+  const key = ["equipment-services", equipment.id];
+  const { data: rows = [] } = useQuery({
+    queryKey: key,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("services")
+        .select("*")
+        .eq("equipment_type_id", equipment.id)
+        .eq("active", true)
+        .order("name");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+  const [drafts, setDrafts] = useState<Record<string, { name: string; price: string }>>({});
+  const [newRow, setNewRow] = useState({ name: "", price: "" });
+  const [busy, setBusy] = useState(false);
+  const fmt = (c: number | null) => (c != null ? (c / 100).toFixed(2).replace(".", ",") : "");
+  const refresh = () => {
+    qc.invalidateQueries({ queryKey: key });
+    onDone();
+  };
+
+  async function save(id: string | null, name: string, price: string) {
+    const cents = parseBRLToCents(price);
+    if (!name.trim() || cents == null) {
+      toast.error("Informe o nome do serviço e um valor válido (ex.: 150,00).");
+      return false;
+    }
+    setBusy(true);
+    const payload = { name: name.trim(), suggested_price_cents: cents, equipment_type_id: equipment.id };
+    const { error } = id
+      ? await supabase.from("services").update(payload).eq("id", id)
+      : await supabase.from("services").insert(payload);
+    setBusy(false);
+    if (error) {
+      toast.error(error.message);
+      return false;
+    }
+    toast.success(id ? "Serviço atualizado." : "Serviço adicionado.");
+    refresh();
+    return true;
+  }
+
+  async function remove(id: string, name: string) {
+    if (!window.confirm(`Excluir o serviço ${name} da tabela deste equipamento?`)) return;
+    const { error } = await supabase.from("services").update({ active: false }).eq("id", id);
+    if (error) toast.error(error.message);
+    else toast.success("Serviço excluído da tabela.");
+    refresh();
+  }
+
+  return (
+    <div className="space-y-3 rounded-lg border p-3">
+      <div>
+        <p className="text-sm font-medium">Serviços e Valores</p>
+        <p className="text-xs text-muted-foreground">Valores de referência para consulta interna e orçamentos. Reajustes não alteram atendimentos anteriores.</p>
+      </div>
+      {rows.length === 0 && <p className="text-sm text-muted-foreground">Nenhum serviço cadastrado para este equipamento.</p>}
+      {rows.map((r) => {
+        const d = drafts[r.id] ?? { name: r.name, price: fmt(r.suggested_price_cents) };
+        const dirty = d.name !== r.name || d.price !== fmt(r.suggested_price_cents);
+        return (
+          <div key={r.id} className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1fr_6.5rem_auto]">
+            <Input className="col-span-2 sm:col-span-1" aria-label="Nome do serviço" value={d.name} onChange={(e) => setDrafts({ ...drafts, [r.id]: { ...d, name: e.target.value } })} />
+            <Input aria-label="Valor (R$)" inputMode="decimal" value={d.price} onChange={(e) => setDrafts({ ...drafts, [r.id]: { ...d, price: e.target.value } })} />
+            <div className="flex gap-1">
+              {dirty && (
+                <Button type="button" size="sm" disabled={busy} onClick={async () => { if (await save(r.id, d.name, d.price)) { const { [r.id]: _, ...rest } = drafts; setDrafts(rest); } }}>Salvar</Button>
+              )}
+              <Button type="button" variant="ghost" size="icon" aria-label={`Excluir ${r.name}`} onClick={() => void remove(r.id, r.name)}>
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+      <div className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1fr_6.5rem_auto] border-t pt-3">
+        <Input className="col-span-2 sm:col-span-1" placeholder="Novo serviço" value={newRow.name} onChange={(e) => setNewRow({ ...newRow, name: e.target.value })} />
+        <Input placeholder="R$ 0,00" inputMode="decimal" value={newRow.price} onChange={(e) => setNewRow({ ...newRow, price: e.target.value })} />
+        <Button type="button" size="sm" disabled={busy} onClick={async () => { if (await save(null, newRow.name, newRow.price)) setNewRow({ name: "", price: "" }); }}>
+          <Plus className="mr-1 h-4 w-4" />Adicionar
+        </Button>
+      </div>
+    </div>
   );
 }
 
