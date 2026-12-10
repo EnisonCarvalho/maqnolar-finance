@@ -2,7 +2,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   LayoutDashboard, Users, CalendarClock, HardHat, Wrench, Handshake, TrendingUp,
-  TrendingDown, Landmark, LineChart, Megaphone, Briefcase, PiggyBank, FileBarChart, History,
+  TrendingDown, Landmark, LineChart, Percent, Megaphone, Briefcase, PiggyBank, FileBarChart, History,
   ShieldCheck, Settings, UserPlus, LogOut, type LucideIcon,
 } from "lucide-react";
 import {
