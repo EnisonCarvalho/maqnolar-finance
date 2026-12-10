@@ -75,7 +75,7 @@ export function cashflowReport(revenues: RevenueLine[], expenses: ExpenseLine[],
   const totals = [
     { label: "Total de receitas da MaqnoLar", cents: r, formula: "S0" },
     { label: "Total de despesas da MaqnoLar", cents: e, formula: "S1" },
-    { label: "Lucro da MaqnoLar (Receitas − Despesas)", cents: r - e, formula: "S0-S1" },
+    { label: "Lucro da MaqnoLar (Receitas - Despesas)", cents: r - e, formula: "S0-S1" },
   ];
   return { title: "Relatório de Fluxo de Caixa", period, criteria: "Lucro = Receitas da MaqnoLar − Despesas da MaqnoLar, por competência. Ganhos dos técnicos não entram.",
     indicators: totals.map((x) => ({ label: x.label, text: formatBRL(x.cents), cents: x.cents })), columns: [], colTypes: [], rows: [],
