@@ -10,7 +10,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useSession } from "@/hooks/use-session";
 import { changeOrderStatus } from "@/lib/orders.functions";
 import { completeServiceWithValues } from "@/lib/technician-service.functions";
-import { completionPreview, technicianStep } from "@/lib/technician-service";
+import { completionPreview, emptyPaymentLine, paymentsPreview, technicianStep, type PaymentLineInput } from "@/lib/technician-service";
+import { PaymentLinesEditor } from "@/components/payment-lines";
 import { formatBRL } from "@/lib/format";
 import type { OrderRow } from "@/lib/orders-queries";
 import type { OrderStatus } from "@/lib/order-status";
@@ -106,13 +107,23 @@ function CompleteServiceDialog({ order, open, onOpenChange, onDone }: { order: P
   const [total, setTotal] = useState("");
   const [parts, setParts] = useState<{ description: string; valueReais: string }[]>([]);
   const [warrantyDays, setWarrantyDays] = useState("");
+  const [payments, setPayments] = useState<PaymentLineInput[]>([emptyPaymentLine()]);
   const complete = useServerFn(completeServiceWithValues);
   let preview: ReturnType<typeof completionPreview> | null = null;
   let previewError = "";
-  try { if (total.trim()) preview = completionPreview(total, parts.filter((p) => p.description.trim() || p.valueReais.trim()), warrantyDays); } catch (e) { previewError = e instanceof Error ? e.message : "Valores inválidos."; }
+  let feesCents = 0;
+  try {
+    if (total.trim()) {
+      preview = completionPreview(total, parts.filter((p) => p.description.trim() || p.valueReais.trim()), warrantyDays);
+      feesCents = paymentsPreview(preview.totalCents, payments).feesCents;
+      if (preview.partsCents + feesCents > preview.totalCents) throw new Error("A soma das peças e taxas não pode ultrapassar o total cobrado.");
+    }
+  } catch (e) { preview = null; previewError = e instanceof Error ? e.message : "Valores inválidos."; }
+  let totalForPayments: number | null = null;
+  try { totalForPayments = total.trim() ? completionPreview(total, []).totalCents : null; } catch { totalForPayments = null; }
   const mutation = useMutation({
-    mutationFn: () => complete({ data: { orderId: order.id, totalReais: total, parts, warrantyDays } }),
-    onSuccess: async () => { const r = preview ? { totalCents: preview.totalCents, parts: preview.parts } : { totalCents: 0, parts: [] }; toast.success("Serviço concluído e valores enviados para conferência."); onOpenChange(false); setTotal(""); setParts([]); setWarrantyDays(""); await onDone(r); },
+    mutationFn: () => complete({ data: { orderId: order.id, totalReais: total, parts: parts.filter((p) => p.description.trim() || p.valueReais.trim()), warrantyDays, payments } }),
+    onSuccess: async () => { const r = preview ? { totalCents: preview.totalCents, parts: preview.parts } : { totalCents: 0, parts: [] }; toast.success("Serviço concluído e valores enviados para conferência."); onOpenChange(false); setTotal(""); setParts([]); setWarrantyDays(""); setPayments([emptyPaymentLine()]); await onDone(r); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Não foi possível concluir. O serviço continua iniciado."),
   });
   return (
@@ -132,12 +143,13 @@ function CompleteServiceDialog({ order, open, onOpenChange, onDone }: { order: P
             {parts.map((p, i) => (
               <div key={i} className="grid grid-cols-[minmax(0,1fr)_6.5rem_auto] items-center gap-2">
                 <Input aria-label={`Descrição da peça ${i + 1}`} placeholder="Nome da peça" value={p.description} onChange={(e) => setParts(parts.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} />
-                <Input aria-label={`Valor da peça ${i + 1}`} inputMode="decimal" placeholder="0,00" value={p.valueReais} onChange={(e) => setParts(parts.map((x, j) => j === i ? { ...x, valueReais: e.target.value } : x))} />
+                <Input aria-label={`Custo da peça ${i + 1}`} inputMode="decimal" placeholder="Custo" value={p.valueReais} onChange={(e) => setParts(parts.map((x, j) => j === i ? { ...x, valueReais: e.target.value } : x))} />
                 <Button type="button" size="icon" variant="ghost" aria-label="Remover peça" onClick={() => setParts(parts.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
               </div>
             ))}
             <Button type="button" variant="outline" className="w-fit" onClick={() => setParts([...parts, { description: "", valueReais: "" }])}><Plus className="mr-1 h-4 w-4" />Adicionar peça</Button>
           </div>
+          <PaymentLinesEditor idPrefix={`complete-${order.id}`} totalCents={totalForPayments} lines={payments} onChange={setPayments} />
           <div className="grid gap-1.5">
             <Label htmlFor={`complete-warranty-${order.id}`}>Garantia oferecida ao cliente (em dias)</Label>
             <Input id={`complete-warranty-${order.id}`} inputMode="numeric" placeholder="90 dias" value={warrantyDays} onChange={(e) => setWarrantyDays(e.target.value)} />
@@ -146,6 +158,7 @@ function CompleteServiceDialog({ order, open, onOpenChange, onDone }: { order: P
             {preview ? (
               <>
                 <p className="flex justify-between"><span>Soma das peças</span><span className="font-medium">{formatBRL(preview.partsCents)}</span></p>
+                <p className="flex justify-between"><span>Taxas de pagamento</span><span className="font-medium">{formatBRL(feesCents)}</span></p>
                 <p className="flex justify-between"><span>Total cobrado</span><span className="font-semibold">{formatBRL(preview.totalCents)}</span></p>
               </>
             ) : <p className={previewError ? "text-destructive" : "text-muted-foreground"}>{previewError || "Informe o valor total cobrado."}</p>}

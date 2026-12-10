@@ -67,7 +67,7 @@ function Content() {
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
       <div>
         <h1 className="font-display text-2xl font-semibold md:text-3xl">Fluxo de caixa</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Participação da MaqnoLar recebida − despesas pagas.</p>
+        <p className="mt-1 text-sm text-muted-foreground">Lucro = Receitas da MaqnoLar − Despesas da MaqnoLar. Ganhos dos técnicos não entram.</p>
       </div>
       <PeriodFilter period={period} />
       {isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}
@@ -75,11 +75,10 @@ function Content() {
 
       {data && i && (
         <>
-          <section className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-            <StatCard label="Faturamento bruto" cents={i.grossBillingCents} hint="Total cobrado nas OS confirmadas" />
-            <StatCard label="Receita econômica da MaqnoLar" cents={i.companyEconomicRevenueCents} hint="Parte da empresa, sem peças e técnico" tone="pos" />
-            <StatCard label="Despesas" cents={i.operationalExpensesCents} tone="neg" />
-            <StatCard label="Resultado" cents={i.economicResultCents} tone="auto" />
+          <section className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <StatCard label="Receitas da MaqnoLar" cents={i.companyEconomicRevenueCents} hint="Ganho da empresa nas OS + receitas manuais" tone="pos" />
+            <StatCard label="Despesas da MaqnoLar" cents={i.operationalExpensesCents} tone="neg" />
+            <StatCard label="Lucro da MaqnoLar" cents={i.economicResultCents} hint="Receitas − Despesas" tone="auto" />
           </section>
 
           <section className="grid gap-2">
@@ -90,7 +89,18 @@ function Content() {
           </section>
 
           <section className="grid gap-2">
-            <h2 className="font-display text-base font-semibold">Fechamento mensal</h2>
+            <h2 className="font-display text-base font-semibold">Fechamento Mensal</h2>
+            <div className="grid gap-2">
+              {(data.monthly ?? []).map((m) => (
+                <div key={m.month} className="grid grid-cols-2 gap-2 rounded-md border p-3 text-sm sm:grid-cols-4">
+                  <p className="col-span-2 font-medium capitalize sm:col-span-1">{new Date(`${m.month}T12:00:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" })}</p>
+                  <p><span className="block text-xs text-muted-foreground">Receitas</span>{formatBRL(m.revenueCents)}</p>
+                  <p><span className="block text-xs text-muted-foreground">Despesas</span>{formatBRL(m.expensesCents)}</p>
+                  <p><span className="block text-xs text-muted-foreground">Lucro</span><span className={m.profitCents < 0 ? "font-semibold text-destructive" : "font-semibold text-primary"}>{formatBRL(m.profitCents)}</span></p>
+                </div>
+              ))}
+            </div>
+            <details className="rounded-md border p-2"><summary className="cursor-pointer text-sm font-medium">Bloquear mês para lançamentos (opcional)</summary>
             <Card><CardContent className="grid gap-3 p-4">
               <p className="text-sm text-muted-foreground">Fechar um mês grava os indicadores e bloqueia novos lançamentos, estornos e correções com data nesse mês até que seja reaberto com justificativa.</p>
               <div className="flex flex-wrap items-end gap-2">
@@ -108,6 +118,7 @@ function Content() {
                 </div>
               ))}
             </CardContent></Card>
+            </details>
           </section>
         </>
       )}

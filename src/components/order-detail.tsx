@@ -186,6 +186,8 @@ export function OrderDetailSheet({ orderId, onClose, isAdmin }: Props) {
                       totalCents={order.technician_reported_cents}
                       partsCents={reportedParts.reduce((a, p) => a + (Number(p.cents) || 0), 0)}
                       reportedParts={reportedParts}
+                      reportedPayments={order.payment_details}
+                      warrantyDays={order.offered_warranty_days}
                       correction={Boolean(order.financial_confirmed_at)}
                       onDone={async () => { setServiceConfirmOpen(false); await refresh(); }}
                     />
@@ -196,10 +198,10 @@ export function OrderDetailSheet({ orderId, onClose, isAdmin }: Props) {
               <Separator />
 
               {isAdmin && order.status === "finalizado" && (
-                <WarrantyNoteActions order={{ id: order.id, code: order.code, status: order.status, financial_confirmed_at: order.financial_confirmed_at, reported_problem: order.reported_problem, service_description: order.service_description, completed_at: order.completed_at, kind: finData?.financial?.kind ?? null, offered_warranty_days: order.offered_warranty_days }} />
+                <WarrantyNoteActions order={{ id: order.id, code: order.code, status: order.status, financial_confirmed_at: order.financial_confirmed_at, reported_problem: order.reported_problem, service_description: order.service_description, completed_at: order.completed_at, kind: finData?.financial?.kind ?? null, offered_warranty_days: order.offered_warranty_days, payment_details: order.payment_details }} />
               )}
 
-              {isAdmin && <OrderFinancials key={order.id} orderId={order.id} technicianId={order.technician_id} technicianName={order.technicians?.full_name ?? null} reportedCents={order.technician_reported_cents} reportedPartsCents={reportedParts.reduce((a, p) => a + (Number(p.cents) || 0), 0)} reportedParts={reportedParts} orderStatus={order.status} confirmedAt={order.financial_confirmed_at} />}
+              {isAdmin && <OrderFinancials key={order.id} orderId={order.id} technicianId={order.technician_id} technicianName={order.technicians?.full_name ?? null} reportedCents={order.technician_reported_cents} reportedPartsCents={reportedParts.reduce((a, p) => a + (Number(p.cents) || 0), 0)} reportedParts={reportedParts} reportedPayments={order.payment_details} warrantyDays={order.offered_warranty_days} orderStatus={order.status} confirmedAt={order.financial_confirmed_at} />}
 
               <div>
                 <div className="mb-2 flex items-center justify-between">

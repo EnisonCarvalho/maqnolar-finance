@@ -13,7 +13,7 @@ import { formatBRL } from "@/lib/format";
 import { formatISODate } from "@/components/finance-shared";
 import { deliverFile } from "@/lib/report-export";
 import { PAYMENT_METHODS, buildWarrantyPdf, warrantyEnd, currentWarrantyNote, type WarrantyNote } from "@/lib/warranty-note";
-import { initialWarrantyNoteDays } from "@/lib/technician-service";
+import { initialWarrantyNoteDays, paymentMethodsText } from "@/lib/technician-service";
 
 export const warrantyNoteQuery = (orderId: string) => ({
   queryKey: ["warranty-note", orderId],
@@ -24,7 +24,7 @@ export const warrantyNoteQuery = (orderId: string) => ({
   },
 });
 
-export type EligibleOrder = { id: string; code: string; status: string; financial_confirmed_at: string | null; reported_problem: string | null; service_description?: string | null; completed_at: string | null; kind: string | null; offered_warranty_days?: number | null };
+export type EligibleOrder = { id: string; code: string; status: string; financial_confirmed_at: string | null; reported_problem: string | null; service_description?: string | null; completed_at: string | null; kind: string | null; offered_warranty_days?: number | null; payment_details?: unknown };
 /** Somente serviço finalizado pelo admin (nunca "somente visita"). */
 export const canIssueWarranty = (o: Pick<EligibleOrder, "status" | "financial_confirmed_at" | "kind">) =>
   o.status === "finalizado" && Boolean(o.financial_confirmed_at) && o.kind === "servico";
@@ -73,8 +73,10 @@ function IssueDialog({ order, open, onOpenChange }: { order: EligibleOrder; open
   const qc = useQueryClient();
   const today = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" });
   const [desc, setDesc] = useState(order.service_description ?? order.reported_problem ?? "");
-  const [method, setMethod] = useState("Pix");
-  const [inst, setInst] = useState("1");
+  const fromOrder = paymentMethodsText(order.payment_details);
+  const [method, setMethod] = useState(fromOrder?.method ?? "Pix");
+  const [inst, setInst] = useState(String(fromOrder?.installments ?? 1));
+  const methodOptions = fromOrder && !PAYMENT_METHODS.includes(fromOrder.method) ? [fromOrder.method, ...PAYMENT_METHODS] : PAYMENT_METHODS;
   const [days, setDays] = useState(() => initialWarrantyNoteDays(order.offered_warranty_days));
   const [start, setStart] = useState(order.completed_at ? order.completed_at.slice(0, 10) : today);
   const [obs, setObs] = useState("");
@@ -106,7 +108,7 @@ function IssueDialog({ order, open, onOpenChange }: { order: EligibleOrder; open
           <div className="grid grid-cols-2 gap-3">
             <div className="grid gap-1.5"><Label>Forma de pagamento</Label>
               <Select value={method} onValueChange={setMethod}><SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{PAYMENT_METHODS.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select>
+                <SelectContent>{methodOptions.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent></Select>
             </div>
             {method === "Cartão de crédito" && (
               <div className="grid gap-1.5"><Label>Parcelas</Label><Input type="number" inputMode="numeric" min={1} max={36} value={inst} onChange={(e) => setInst(e.target.value)} /></div>

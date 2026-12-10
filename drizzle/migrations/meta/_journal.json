@@ -218,6 +218,20 @@
       "when": 1795313340711,
       "tag": "0030_use_corrected_parts_on_new_warranty_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796937515841,
+      "tag": "0031_mixed_payments_and_admin_finalization",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796937709011,
+      "tag": "0032_keep_payment_fees_on_correction",
+      "breakpoints": true
     }
   ]
 }

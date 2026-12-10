@@ -81,3 +81,67 @@ export function completionPreview(totalReais: string, parts: { description: stri
   if (partsCents > totalCents) throw new Error("A soma das peças não pode ultrapassar o total cobrado.");
   return { totalCents, partsCents, parts: normalized, warrantyDays: parseWarrantyDays(warrantyDays) };
 }
+
+/** Formas de pagamento do atendimento (uma ou várias). Taxas são custo interno e nunca aumentam o total cobrado. */
+export const PAYMENT_METHOD_LABELS = { pix: "Pix", dinheiro: "Dinheiro", credito: "Cartão de crédito", debito: "Cartão de débito" } as const;
+export type PaymentMethodKey = keyof typeof PAYMENT_METHOD_LABELS;
+export type PaymentLineInput = { method: PaymentMethodKey; valueReais: string; feeReais: string; installments: string };
+export type PaymentLine = { method: PaymentMethodKey; cents: number; fee_cents: number; installments: number };
+
+export const emptyPaymentLine = (): PaymentLineInput => ({ method: "pix", valueReais: "", feeReais: "", installments: "1" });
+
+function optionalCents(v: string): number {
+  return v.trim() ? reportedReaisToCents(v) : 0;
+}
+
+/** Soma ainda não distribuída entre as formas de pagamento (pode ser negativa quando excede). */
+export function paymentRemainingCents(totalCents: number, lines: PaymentLineInput[]): number {
+  let paid = 0;
+  for (const l of lines) { try { paid += optionalCents(l.valueReais); } catch { /* ignorado na prévia */ } }
+  return totalCents - paid;
+}
+
+/** Valida e normaliza: soma deve ser igual ao total; taxa não negativa e não maior que o valor da parcela. Uma única linha vazia assume o total. */
+export function paymentsPreview(totalCents: number, lines: PaymentLineInput[]): { payments: PaymentLine[]; feesCents: number } {
+  if (lines.length === 0) throw new Error("Adicione ao menos uma forma de pagamento.");
+  const payments = lines.map((l, i): PaymentLine => {
+    if (!(l.method in PAYMENT_METHOD_LABELS)) throw new Error("Forma de pagamento inválida.");
+    const cents = lines.length === 1 && !l.valueReais.trim() ? totalCents : reportedReaisToCents(l.valueReais);
+    const fee = optionalCents(l.feeReais);
+    if (cents <= 0) throw new Error(`Informe o valor pago na forma ${i + 1}.`);
+    if (fee > cents) throw new Error("A taxa não pode ser maior que o valor pago nessa forma.");
+    const inst = l.method === "credito" ? Math.min(Math.max(Number.parseInt(l.installments, 10) || 1, 1), 24) : 1;
+    return { method: l.method, cents, fee_cents: fee, installments: inst };
+  });
+  const paid = payments.reduce((s, p) => s + p.cents, 0);
+  if (paid !== totalCents) throw new Error(`A soma das formas de pagamento (${(paid / 100).toFixed(2).replace(".", ",")}) deve ser igual ao total cobrado.`);
+  return { payments, feesCents: payments.reduce((s, p) => s + p.fee_cents, 0) };
+}
+
+export function parsePaymentDetails(details: unknown): PaymentLine[] {
+  if (!Array.isArray(details)) return [];
+  return details.filter((p): p is PaymentLine => Boolean(p) && typeof p === "object" && (p as PaymentLine).method in PAYMENT_METHOD_LABELS && typeof (p as PaymentLine).cents === "number");
+}
+
+export function paymentDetailsToInputs(details: unknown): PaymentLineInput[] {
+  const list = parsePaymentDetails(details);
+  if (list.length === 0) return [emptyPaymentLine()];
+  const r = (c: number) => (c / 100).toFixed(2).replace(".", ",");
+  return list.map((p) => ({ method: p.method, valueReais: r(p.cents), feeReais: p.fee_cents ? r(p.fee_cents) : "", installments: String(p.installments ?? 1) }));
+}
+
+/** Texto para a nota de garantia: só as formas (nunca taxas). */
+export function paymentMethodsText(details: unknown): { method: string; installments: number } | null {
+  const list = parsePaymentDetails(details);
+  if (list.length === 0) return null;
+  const names = [...new Set(list.map((p) => PAYMENT_METHOD_LABELS[p.method]))];
+  const credit = list.find((p) => p.method === "credito");
+  return { method: names.join(" + "), installments: list.length === 1 && credit ? credit.installments : 1 };
+}
+
+/** Resumo interno: total − peças − taxas = resultado dividido pela regra vigente. */
+export function serviceFinalizationPreview(totalCents: number, partsCents: number, feesCents: number, rule: SplitRuleSnapshot) {
+  if (partsCents + feesCents > totalCents) throw new Error("Peças e taxas não podem superar o total cobrado.");
+  const laborCents = totalCents - partsCents - feesCents;
+  return { totalCents, partsCents, feesCents, laborCents, ...splitLabor(laborCents, rule) };
+}

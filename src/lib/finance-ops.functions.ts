@@ -140,11 +140,11 @@ export const voidRevenue = createServerFn({ method: "POST" })
 /** Editar receita manual: somente enquanto não recebida; recebida exige estorno com motivo. */
 export const updateRevenue = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
-  .inputValidator((i: { id: string; description: string; amountCents: number; competenceDate: string; notes?: string }) => {
+  .inputValidator((i: { id: string; description: string; categoryId?: string | null; amountCents: number; competenceDate: string; notes?: string }) => {
     if (!isUuid(i.id)) throw new Error("Registro inválido.");
     const description = clean(i.description, 200);
     if (!description) throw new Error("Informe a descrição.");
-    return { id: i.id, description, amount: cents(i.amountCents), competence: reqDate(i.competenceDate, "Data de competência"), notes: clean(i.notes) || null };
+    return { id: i.id, description, categoryId: i.categoryId === undefined ? undefined : optUuid(i.categoryId), amount: cents(i.amountCents), competence: reqDate(i.competenceDate, "Data de competência"), notes: clean(i.notes) || null };
   })
   .handler(async ({ data, context }) => {
     await assertAdmin(context.supabase, context.userId);
@@ -153,14 +153,14 @@ export const updateRevenue = createServerFn({ method: "POST" })
     if (!cur) throw new Error("Receita não encontrada ou já estornada.");
     if (cur.received_at) throw new Error("Receita já recebida: use o estorno com motivo e lance novamente.");
     if (cur.amount_cents === data.amount && cur.competence_date === data.competence) {
-      const { error: ue } = await context.supabase.from("other_revenues").update({ description: data.description, notes: data.notes }).eq("id", data.id);
+      const { error: ue } = await context.supabase.from("other_revenues").update({ description: data.description, notes: data.notes, ...(data.categoryId !== undefined ? { category_id: data.categoryId } : {}) }).eq("id", data.id);
       dbErr(ue);
       return { ok: true as const };
     }
     // Valor/competência: o original é estornado (auditado) e substituído — nunca soma duas vezes.
     const { error: ve } = await context.supabase.from("other_revenues").update({ status: "estornado", void_reason: "Correção do lançamento (substituído)" }).eq("id", data.id);
     dbErr(ve);
-    const { error: ie } = await context.supabase.from("other_revenues").insert({ description: data.description, category_id: cur.category_id, amount_cents: data.amount, competence_date: data.competence, origin: cur.origin, notes: data.notes, receipt_path: cur.receipt_path });
+    const { error: ie } = await context.supabase.from("other_revenues").insert({ description: data.description, category_id: data.categoryId !== undefined ? data.categoryId : cur.category_id, amount_cents: data.amount, competence_date: data.competence, origin: cur.origin, notes: data.notes, receipt_path: cur.receipt_path });
     dbErr(ie);
     return { ok: true as const };
   });
@@ -374,8 +374,20 @@ export const getFinanceOverview = createServerFn({ method: "POST" })
     const plannedOut = all.expenses.filter((e: any) => e.status !== "cancelada" && e.due_date >= data.start && e.due_date <= data.end).reduce((s: number, e: any) => s + Math.max(e.amount_cents - e.paid_cents, 0), 0);
     const plannedIn = all.raw.otherRevenues.filter((r: any) => r.status === "ativo" && !r.received_at && r.competence_date >= data.start && r.competence_date <= data.end).reduce((s: number, r: any) => s + r.amount_cents, 0);
     const { data: closings } = await context.supabase.from("monthly_closings").select("*").order("month", { ascending: false }).limit(24);
+    // Fechamento mensal automático: receitas, despesas e lucro da MaqnoLar por mês (competência), sem misturar meses.
+    const monthly: { month: string; revenueCents: number; expensesCents: number; profitCents: number }[] = [];
+    const todayFz = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" });
+    let [cy, cm] = todayFz.split("-").map(Number) as [number, number];
+    for (let k = 0; k < 24; k++) {
+      const ms = `${cy}-${String(cm).padStart(2, "0")}-01`;
+      const me = new Date(Date.UTC(cy, cm, 0)).toISOString().slice(0, 10);
+      const mi = computeIndicators({ orders: all.orders, customerPayments: all.raw.customerPayments, otherRevenues: all.raw.otherRevenues, expenses: all.expenses }, ms, me);
+      if (mi.companyEconomicRevenueCents !== 0 || mi.operationalExpensesCents !== 0 || k === 0) monthly.push({ month: ms, revenueCents: mi.companyEconomicRevenueCents, expensesCents: mi.operationalExpensesCents, profitCents: mi.economicResultCents });
+      cm -= 1; if (cm === 0) { cm = 12; cy -= 1; }
+    }
     return {
       indicators,
+      monthly,
       cash,
       planned: { inflowCents: plannedIn, outflowCents: plannedOut },
       movements: sheet.movements,

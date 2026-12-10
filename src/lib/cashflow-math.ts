@@ -273,18 +273,25 @@ export function nextDueDate(date: string, frequency: "semanal" | "mensal" | "anu
   return dt.toISOString().slice(0, 10);
 }
 
-export type PeriodPreset = "hoje" | "ontem" | "semana" | "mes" | "trimestre" | "semestre" | "ano" | "personalizado";
+export type PeriodPreset = "hoje" | "ontem" | "semana" | "mes" | "mes_anterior" | "trimestre" | "semestre" | "ano" | "personalizado";
 
 function iso(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
-export function periodRange(p: PeriodPreset, custom: { start: string; end: string }, now = new Date()): { start: string; end: string } {
+/** "Agora" no fuso America/Fortaleza (datas financeiras do negócio). */
+export function fortalezaNow(): Date {
+  const [y, m, d] = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Fortaleza" }).split("-").map(Number) as [number, number, number];
+  return new Date(y, m - 1, d, 12);
+}
+
+export function periodRange(p: PeriodPreset, custom: { start: string; end: string }, now = fortalezaNow()): { start: string; end: string } {
   const y = now.getFullYear();
   const mo = now.getMonth();
   if (p === "hoje") return { start: iso(now), end: iso(now) };
   if (p === "ontem") { const d = new Date(now); d.setDate(d.getDate() - 1); return { start: iso(d), end: iso(d) }; }
   if (p === "semana") { const d = new Date(now); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); const e = new Date(d); e.setDate(e.getDate() + 6); return { start: iso(d), end: iso(e) }; }
   if (p === "mes") return { start: iso(new Date(y, mo, 1)), end: iso(new Date(y, mo + 1, 0)) };
+  if (p === "mes_anterior") return { start: iso(new Date(y, mo - 1, 1)), end: iso(new Date(y, mo, 0)) };
   if (p === "trimestre") { const q = Math.floor(mo / 3) * 3; return { start: iso(new Date(y, q, 1)), end: iso(new Date(y, q + 3, 0)) }; }
   if (p === "semestre") { const s = mo < 6 ? 0 : 6; return { start: iso(new Date(y, s, 1)), end: iso(new Date(y, s + 6, 0)) }; }
   if (p === "ano") return { start: `${y}-01-01`, end: `${y}-12-31` };

@@ -69,12 +69,11 @@ export function CategorySelect({ kind, value, onChange }: { kind: "receita" | "d
 const PRESETS: { key: PeriodPreset; label: string }[] = [
   { key: "hoje", label: "Hoje" },
   { key: "ontem", label: "Ontem" },
-  { key: "semana", label: "Semana" },
-  { key: "mes", label: "Mês" },
-  { key: "trimestre", label: "Trimestre" },
-  { key: "semestre", label: "Semestre" },
-  { key: "ano", label: "Ano" },
-  { key: "personalizado", label: "Período" },
+  { key: "semana", label: "Esta semana" },
+  { key: "mes", label: "Este mês" },
+  { key: "mes_anterior", label: "Mês anterior" },
+  { key: "ano", label: "Este ano" },
+  { key: "personalizado", label: "Período personalizado" },
 ];
 
 export function usePeriod(initial: PeriodPreset = "mes") {

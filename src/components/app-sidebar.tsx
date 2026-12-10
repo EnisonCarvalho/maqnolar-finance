@@ -1,7 +1,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
-  LayoutDashboard, Users, CalendarClock, HardHat, Wrench, Percent, Handshake, TrendingUp,
+  LayoutDashboard, Users, CalendarClock, HardHat, Wrench, Handshake, TrendingUp,
   TrendingDown, Landmark, LineChart, Megaphone, Briefcase, PiggyBank, FileBarChart, History,
   ShieldCheck, Settings, UserPlus, LogOut, type LucideIcon,
 } from "lucide-react";
@@ -33,7 +33,6 @@ const adminGroups: { label: string; items: Item[] }[] = [
   {
     label: "Financeiro",
     items: [
-      { label: "Composição financeira", icon: Percent, to: "/divisao-financeira" },
       { label: "Receitas", icon: TrendingUp, to: "/receitas" },
       { label: "Despesas", icon: TrendingDown, to: "/despesas" },
       { label: "Fluxo de caixa", icon: LineChart, to: "/fluxo-de-caixa" },

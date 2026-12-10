@@ -17,7 +17,8 @@ import { OrderPayments } from "@/components/order-payments";
 import { AccountSelect } from "@/components/finance-ui";
 import { useServerFn } from "@tanstack/react-start";
 import { confirmServiceComposition, confirmVisitComposition } from "@/lib/technician-service.functions";
-import { canConfirmServiceValues, canConfirmVisit, serviceCompositionPreview, visitCompositionPreview } from "@/lib/technician-service";
+import { canConfirmServiceValues, canConfirmVisit, serviceCompositionPreview, visitCompositionPreview, paymentDetailsToInputs, paymentsPreview, reportedReaisToCents, serviceFinalizationPreview, type PaymentLineInput } from "@/lib/technician-service";
+import { FinalizationSummary, PaymentLinesEditor } from "@/components/payment-lines";
 import { supabase } from "@/integrations/supabase/client";
 
 const BUYER_LABELS: Record<string, string> = { maqnolar: "MaqnoLar", tecnico: "Técnico", outro: "Outro" };
@@ -34,7 +35,7 @@ function buyerName(p: PurchaseRow): string {
   return p.buyer_label ?? "Outro responsável";
 }
 
-export function OrderFinancials({ orderId, technicianId = null, technicianName = null, reportedCents = null, reportedPartsCents = 0, reportedParts = [], orderStatus, confirmedAt }: { orderId: string; technicianId?: string | null; technicianName?: string | null; reportedCents?: number | null; reportedPartsCents?: number; reportedParts?: { description: string; cents: number }[]; orderStatus: string; confirmedAt: string | null }) {
+export function OrderFinancials({ orderId, technicianId = null, technicianName = null, reportedCents = null, reportedPartsCents = 0, reportedParts = [], reportedPayments, warrantyDays = null, orderStatus, confirmedAt }: { orderId: string; technicianId?: string | null; technicianName?: string | null; reportedCents?: number | null; reportedPartsCents?: number; reportedParts?: { description: string; cents: number }[]; reportedPayments?: unknown; warrantyDays?: number | null; orderStatus: string; confirmedAt: string | null }) {
   const queryClient = useQueryClient();
   const { data } = useQuery(orderFinancialsQuery(orderId));
   const [purchaseOpen, setPurchaseOpen] = useState(false);
@@ -84,12 +85,12 @@ export function OrderFinancials({ orderId, technicianId = null, technicianName =
       );
     }
     return (
-      canConfirmServiceValues(orderStatus, confirmedAt) ? <>
-        <Button className="w-full" onClick={() => setConfirmOpen(true)}><CheckCircle2 className="mr-2 h-4 w-4" />Confirmar valores do serviço</Button>
+      canConfirmServiceValues(orderStatus, confirmedAt) || (!confirmedAt && technicianId && !["cancelado", "visita_concluida", "finalizado"].includes(orderStatus)) ? <>
+        <Button className="w-full" onClick={() => setConfirmOpen(true)}><CheckCircle2 className="mr-2 h-4 w-4" />{canConfirmServiceValues(orderStatus, confirmedAt) ? "Confirmar valores do serviço" : "Finalizar atendimento"}</Button>
         <Dialog open={confirmOpen} onOpenChange={setConfirmOpen}>
           <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
-            <DialogHeader><DialogTitle>Confirmar valores do serviço</DialogTitle></DialogHeader>
-            <CompositionForm orderId={orderId} totalCents={reportedCents} partsCents={reportedPartsCents} reportedParts={reportedParts} onDone={async () => { setConfirmOpen(false); await refresh(); }} />
+            <DialogHeader><DialogTitle>Finalizar atendimento{technicianName ? ` · ${technicianName}` : ""}</DialogTitle></DialogHeader>
+            <CompositionForm key={String(confirmOpen)} orderId={orderId} totalCents={reportedCents} partsCents={reportedPartsCents} reportedParts={reportedParts} reportedPayments={reportedPayments} warrantyDays={warrantyDays} onDone={async () => { setConfirmOpen(false); await refresh(); }} />
           </DialogContent>
         </Dialog>
       </> : <p className="text-sm text-muted-foreground">Apuração financeira pendente.</p>
@@ -188,7 +189,79 @@ export function OrderFinancials({ orderId, technicianId = null, technicianName =
   );
 }
 
-export function CompositionForm({ orderId, totalCents, partsCents, reportedParts = [], correction = false, onDone }: { orderId: string; totalCents: number | null; partsCents: number; reportedParts?: { description: string; cents: number }[]; correction?: boolean; onDone: () => Promise<void> }) {
+const reais = (c: number) => (c / 100).toFixed(2).replace(".", ",");
+
+function useLaborRule() {
+  return useQuery({
+    queryKey: ["composition-split-rule"],
+    staleTime: 0,
+    queryFn: async () => {
+      const now = new Date().toISOString();
+      const { data, error } = await supabase.from("split_rules").select("technician_percent, company_percent").eq("kind", "mao_obra").lte("valid_from", now).or(`valid_until.is.null,valid_until.gt.${now}`).order("valid_from", { ascending: false }).limit(1).maybeSingle();
+      if (error) throw error;
+      return { technicianPercent: data?.technician_percent ?? 50, companyPercent: data?.company_percent ?? 50, technicianFixedCents: null, companyFixedCents: null };
+    },
+  });
+}
+
+/** Finalização pelo administrador: mesmo conteúdo da conclusão do técnico (peças, pagamentos, taxas, garantia); o técnico responsável é mantido. */
+function FinalizeServiceForm({ orderId, totalCents, reportedParts, reportedPayments, warrantyDays: initialWarranty, onDone }: { orderId: string; totalCents: number | null; reportedParts: { description: string; cents: number }[]; reportedPayments?: unknown; warrantyDays?: number | null; onDone: () => Promise<void> }) {
+  const [total, setTotal] = useState(totalCents == null ? "" : reais(totalCents));
+  const [parts, setParts] = useState(reportedParts.map((p) => ({ description: p.description, valueReais: reais(p.cents) })));
+  const [payments, setPayments] = useState<PaymentLineInput[]>(() => paymentDetailsToInputs(reportedPayments));
+  const [warranty, setWarranty] = useState(initialWarranty ? String(initialWarranty) : "");
+  const confirm = useServerFn(confirmServiceComposition);
+  const queryClient = useQueryClient();
+  const { data: rule, isPending: rulePending, isError: ruleError } = useLaborRule();
+  const filled = parts.filter((p) => p.description.trim() || p.valueReais.trim());
+  let totalC: number | null = null;
+  try { totalC = total.trim() ? reportedReaisToCents(total) : null; } catch { totalC = null; }
+  let preview: ReturnType<typeof serviceFinalizationPreview> | null = null;
+  let validationError = "";
+  if (rule && total.trim()) {
+    try {
+      const t = reportedReaisToCents(total);
+      const pc = filled.reduce((a, p) => { if (!p.description.trim()) throw new Error("Informe o nome de cada peça."); return a + reportedReaisToCents(p.valueReais); }, 0);
+      const { feesCents } = paymentsPreview(t, payments);
+      preview = serviceFinalizationPreview(t, pc, feesCents, rule);
+    } catch (error) { validationError = error instanceof Error ? error.message : "Valores inválidos."; }
+  }
+  const mutation = useMutation({
+    mutationFn: () => confirm({ data: { orderId, totalReais: total, partsReais: reais(preview?.partsCents ?? 0), partItems: filled, payments, warrantyDays: warranty } }),
+    onSuccess: async () => { toast.success("Atendimento finalizado e valores confirmados."); await onDone(); await queryClient.invalidateQueries(); },
+    onError: (e) => toast.error(e instanceof Error ? e.message : "Não foi possível finalizar."),
+  });
+  const canSubmit = Boolean(preview) && !rulePending && !ruleError;
+  return <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (canSubmit && !mutation.isPending) mutation.mutate(); }}>
+    <div className="grid gap-1.5"><Label htmlFor={`total-${orderId}`}>Valor total cobrado do cliente (R$)</Label><Input id={`total-${orderId}`} inputMode="decimal" placeholder="150,00" value={total} onChange={(e) => setTotal(e.target.value)} /></div>
+    <div className="grid gap-2">
+      <p className="text-sm font-medium">Peças utilizadas</p>
+      {parts.map((p, i) => (
+        <div key={i} className="grid grid-cols-[minmax(0,1fr)_6.5rem_auto] items-center gap-2">
+          <Input aria-label={`Nome da peça ${i + 1}`} placeholder="Nome da peça" value={p.description} onChange={(e) => setParts(parts.map((x, j) => j === i ? { ...x, description: e.target.value } : x))} />
+          <Input aria-label={`Custo da peça ${i + 1}`} inputMode="decimal" placeholder="Custo" value={p.valueReais} onChange={(e) => setParts(parts.map((x, j) => j === i ? { ...x, valueReais: e.target.value } : x))} />
+          <Button type="button" size="icon" variant="ghost" aria-label="Remover peça" onClick={() => setParts(parts.filter((_, j) => j !== i))}><Trash2 className="h-4 w-4" /></Button>
+        </div>
+      ))}
+      <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => setParts([...parts, { description: "", valueReais: "" }])}><Plus className="mr-1 h-4 w-4" />Adicionar peça</Button>
+    </div>
+    <PaymentLinesEditor idPrefix={`fin-${orderId}`} totalCents={totalC} lines={payments} onChange={setPayments} />
+    <div className="grid gap-1.5"><Label htmlFor={`warranty-${orderId}`}>Prazo de garantia (dias)</Label><Input id={`warranty-${orderId}`} inputMode="numeric" placeholder="90" value={warranty} onChange={(e) => setWarranty(e.target.value)} /></div>
+    <FinalizationSummary preview={preview} technicianLabel={`Ganho do técnico (${rule?.technicianPercent ?? 50}%)`} companyLabel={`Ganho da MaqnoLar (${rule?.companyPercent ?? 50}%) — entra em Receitas`} />
+    <p className="text-xs text-muted-foreground">O atendimento continua do técnico responsável. Somente o ganho da MaqnoLar vira receita; peças e taxas já são descontadas aqui e não voltam a ser descontadas no fluxo de caixa.</p>
+    {validationError && <p role="alert" className="text-sm text-destructive">{validationError}</p>}
+    {ruleError && <p role="alert" className="text-sm text-destructive">Não foi possível consultar a regra de divisão.</p>}
+    <Button type="submit" disabled={mutation.isPending || !canSubmit}>{mutation.isPending ? "Finalizando…" : "Confirmar e finalizar"}</Button>
+  </form>;
+}
+
+export function CompositionForm({ orderId, totalCents, partsCents, reportedParts = [], reportedPayments, warrantyDays, correction = false, onDone }: { orderId: string; totalCents: number | null; partsCents: number; reportedParts?: { description: string; cents: number }[]; reportedPayments?: unknown; warrantyDays?: number | null; correction?: boolean; onDone: () => Promise<void> }) {
+  if (!correction) return <FinalizeServiceForm orderId={orderId} totalCents={totalCents} reportedParts={reportedParts} reportedPayments={reportedPayments} warrantyDays={warrantyDays ?? null} onDone={onDone} />;
+  return <CorrectionForm orderId={orderId} totalCents={totalCents} partsCents={partsCents} reportedParts={reportedParts} onDone={onDone} />;
+}
+
+function CorrectionForm({ orderId, totalCents, partsCents, reportedParts = [], onDone }: { orderId: string; totalCents: number | null; partsCents: number; reportedParts?: { description: string; cents: number }[]; onDone: () => Promise<void> }) {
+  const correction = true;
   const [total, setTotal] = useState(totalCents == null ? "" : (totalCents / 100).toFixed(2).replace(".", ","));
   const [parts, setParts] = useState((partsCents / 100).toFixed(2).replace(".", ","));
   const [reason, setReason] = useState("");

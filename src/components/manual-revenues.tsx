@@ -12,10 +12,10 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatBRL, parseBRLToCents } from "@/lib/format";
 import { createRevenue, receiveRevenue, updateRevenue, voidRevenue } from "@/lib/finance-ops.functions";
-import { ReasonDialog } from "@/components/finance-ui";
+import { CategorySelect, ReasonDialog } from "@/components/finance-ui";
 import { METHOD_LABELS, formatISODate, todayISO } from "@/components/finance-shared";
 
-type Rev = { id: string; description: string; amount_cents: number; competence_date: string; received_at: string | null; notes: string | null; status: string };
+type Rev = { id: string; description: string; category_id: string | null; amount_cents: number; competence_date: string; received_at: string | null; notes: string | null; status: string };
 
 async function companyAccount(): Promise<string> {
   const { data } = await supabase.from("financial_accounts").select("id").eq("active", true).eq("ownership", "empresa").order("created_at").limit(1).maybeSingle();
@@ -29,7 +29,7 @@ export function ManualRevenues({ start, end }: { start: string; end: string }) {
   const { data } = useQuery({
     queryKey: ["manual-revenues", start, end],
     queryFn: async (): Promise<Rev[]> => {
-      const { data, error } = await supabase.from("other_revenues").select("id, description, amount_cents, competence_date, received_at, notes, status").eq("status", "ativo").gte("competence_date", start).lte("competence_date", end).order("competence_date", { ascending: false });
+      const { data, error } = await supabase.from("other_revenues").select("id, description, category_id, amount_cents, competence_date, received_at, notes, status").eq("status", "ativo").gte("competence_date", start).lte("competence_date", end).order("competence_date", { ascending: false });
       if (error) throw error;
       return (data ?? []) as Rev[];
     },
@@ -71,20 +71,20 @@ export function ManualRevenues({ start, end }: { start: string; end: string }) {
 }
 
 function RevenueDialog({ target, onClose, onDone }: { target: Rev | "new" | null; onClose: () => void; onDone: () => Promise<unknown> }) {
-  const [f, setF] = useState({ description: "", amount: "", competence: todayISO(), notes: "", received: false, method: "pix" });
+  const [f, setF] = useState({ description: "", categoryId: "", amount: "", competence: todayISO(), notes: "", received: false, method: "pix" });
   const [loaded, setLoaded] = useState<string | null>(null);
   const key = target === "new" ? "new" : target?.id ?? null;
   if (key && key !== loaded) {
     setLoaded(key);
-    setF(target && target !== "new" ? { description: target.description, amount: (target.amount_cents / 100).toFixed(2).replace(".", ","), competence: target.competence_date, notes: target.notes ?? "", received: false, method: "pix" } : { description: "", amount: "", competence: todayISO(), notes: "", received: false, method: "pix" });
+    setF(target && target !== "new" ? { description: target.description, categoryId: target.category_id ?? "", amount: (target.amount_cents / 100).toFixed(2).replace(".", ","), competence: target.competence_date, notes: target.notes ?? "", received: false, method: "pix" } : { description: "", categoryId: "", amount: "", competence: todayISO(), notes: "", received: false, method: "pix" });
   }
   const close = () => { setLoaded(null); onClose(); };
   const cents = parseBRLToCents(f.amount) ?? 0;
   const isNew = target === "new";
   const m = useMutation({
     mutationFn: async () => isNew
-      ? createRevenue({ data: { description: f.description, amountCents: cents, competenceDate: f.competence, notes: f.notes, ...(f.received ? { receivedAt: f.competence, method: f.method, accountId: await companyAccount() } : {}) } })
-      : updateRevenue({ data: { id: (target as Rev).id, description: f.description, amountCents: cents, competenceDate: f.competence, notes: f.notes } }),
+      ? createRevenue({ data: { description: f.description, categoryId: f.categoryId || null, amountCents: cents, competenceDate: f.competence, notes: f.notes, ...(f.received ? { receivedAt: f.competence, method: f.method, accountId: await companyAccount() } : {}) } })
+      : updateRevenue({ data: { id: (target as Rev).id, description: f.description, categoryId: f.categoryId || null, amountCents: cents, competenceDate: f.competence, notes: f.notes } }),
     onSuccess: async () => { toast.success(isNew ? "Receita adicionada." : "Receita atualizada."); close(); await onDone(); },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Não foi possível salvar."),
   });
@@ -94,11 +94,12 @@ function RevenueDialog({ target, onClose, onDone }: { target: Rev | "new" | null
         <DialogHeader><DialogTitle>{isNew ? "Adicionar receita manual" : "Editar receita"}</DialogTitle></DialogHeader>
         <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (f.description.trim() && cents > 0) m.mutate(); }}>
           <div className="grid gap-1.5"><Label>Descrição *</Label><Input value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></div>
+          <CategorySelect kind="receita" value={f.categoryId} onChange={(v) => setF({ ...f, categoryId: v })} />
           <div className="grid grid-cols-2 gap-2">
             <div className="grid gap-1.5"><Label>Valor (R$) *</Label><Input inputMode="decimal" placeholder="0,00" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></div>
             <div className="grid gap-1.5"><Label>Data *</Label><Input type="date" value={f.competence} onChange={(e) => setF({ ...f, competence: e.target.value })} /></div>
           </div>
-          {isNew && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.received} onChange={(e) => setF({ ...f, received: e.target.checked })} />Já foi recebida</label>}
+          {isNew && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.received} onChange={(e) => setF({ ...f, received: e.target.checked })} />Já foi recebida (informar forma de pagamento)</label>}
           {isNew && f.received && <Select value={f.method} onValueChange={(v) => setF({ ...f, method: v })}><SelectTrigger aria-label="Forma"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(METHOD_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>}
           <div className="grid gap-1.5"><Label>Observações</Label><Textarea rows={2} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
           <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={close}>Cancelar</Button><Button type="submit" disabled={m.isPending || !f.description.trim() || cents <= 0}>{m.isPending ? "Salvando…" : "Salvar"}</Button></div>
