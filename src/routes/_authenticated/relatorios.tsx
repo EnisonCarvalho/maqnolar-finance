@@ -12,12 +12,12 @@ import { getFinanceOverview } from "@/lib/finance-ops.functions";
 import { getSettlement } from "@/lib/settlement.functions";
 import { listPartners, listPartnerMovements, listDistributions } from "@/lib/partners.functions";
 import { campaignPerformance, type PerfAlloc, type PerfLead, type PerfOrder } from "@/lib/campaign-math";
-import { MOVEMENT_LABELS, type MovementKind } from "@/lib/cashflow-math";
 import { ORDER_STATUS_LABELS, type OrderStatus } from "@/lib/order-status";
 import { PARTNER_TYPE_LABELS, type PartnerMovementType } from "@/lib/partner-math";
-import { PeriodFilter, StatCard, accountsQuery, usePeriod } from "@/components/finance-ui";
+import { PeriodFilter, StatCard, usePeriod } from "@/components/finance-ui";
 import { ExportButtons } from "@/components/report-export-buttons";
 import { formatISODate } from "@/components/finance-shared";
+import { cashflowReport } from "@/lib/finance-report";
 import { techniciansQuery } from "@/lib/orders-queries";
 import { formatBRL } from "@/lib/format";
 import { LineChart, CalendarClock, HardHat, Megaphone, Briefcase } from "lucide-react";
@@ -93,88 +93,30 @@ function Criteria({ children }: { children: string }) {
 // ---------- Financeiro ----------
 function Financeiro({ start, end }: { start: string; end: string }) {
   const { data, isLoading } = useQuery({ queryKey: ["fin-overview", start, end], queryFn: () => getFinanceOverview({ data: { start, end } }) });
-  const { data: accounts } = useQuery(accountsQuery);
-  const [kind, setKind] = useState("todos");
-  const [account, setAccount] = useState("todas");
-
   const i = data?.indicators;
-  const movements = (data?.movements ?? []).filter((m) => (kind === "todos" || m.kind === kind) && (account === "todas" || (account === "none" ? !m.accountId : m.accountId === account)));
-  const accName = (id: string | null) => (id ? accounts?.find((a) => a.id === id)?.name ?? "—" : "Sem conta");
-  const totIn = movements.filter((m) => m.amountCents > 0).reduce((s, m) => s + m.amountCents, 0);
-  const totOut = movements.filter((m) => m.amountCents < 0).reduce((s, m) => s - m.amountCents, 0);
-
+  const movements = data?.movements ?? [];
   if (isLoading) return <p className="text-sm text-muted-foreground">Carregando…</p>;
   if (!data || !i) return null;
   return (
     <>
-      <Criteria>indicadores por competência; movimentações pela data efetiva; contas a pagar/receber são totais em aberto (sem filtro de data).</Criteria>
-      <ExportButtons data={{
-        title: "Relatório Financeiro",
-        period: { start, end },
-        criteria: "Indicadores por competência; movimentações pela data efetiva; contas a pagar/receber são totais em aberto (sem filtro de data). Saldo das contas é a posição acumulada até a data final.",
-        indicators: [
-          { label: "Faturamento bruto", text: formatBRL(i.grossBillingCents), cents: i.grossBillingCents },
-          { label: "Receita econômica MaqnoLar", text: formatBRL(i.companyEconomicRevenueCents), cents: i.companyEconomicRevenueCents },
-          { label: "Participação dos técnicos", text: formatBRL(i.technicianShareCents), cents: i.technicianShareCents },
-          { label: "Despesas operacionais", text: formatBRL(i.operationalExpensesCents), cents: i.operationalExpensesCents },
-          { label: "Resultado econômico", text: formatBRL(i.economicResultCents), cents: i.economicResultCents },
-          { label: "Recebimentos efetivos (empresa)", text: formatBRL(i.receivedByCompanyCents), cents: i.receivedByCompanyCents },
-          { label: "Contas a pagar (em aberto)", text: formatBRL(i.payablesCents), cents: i.payablesCents },
-          { label: "Contas a receber (em aberto)", text: formatBRL(i.receivablesCents), cents: i.receivablesCents },
-          { label: `Saldo das contas (até ${formatISODate(end)})`, text: formatBRL(data.cash.totals.closingCents), cents: data.cash.totals.closingCents },
-        ],
-        columns: ["Data", "Descrição", "Tipo", "Conta", "Valor"],
-        colTypes: ["date", "text", "text", "text", "money"],
-        rows: movements.map((m) => [m.date, m.description, MOVEMENT_LABELS[m.kind as MovementKind], accName(m.accountId), m.amountCents]),
-      }} />
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <StatCard label="Faturamento bruto" cents={i.grossBillingCents} />
-        <StatCard label="Receita econômica MaqnoLar" cents={i.companyEconomicRevenueCents} tone="pos" />
-        <StatCard label="Participação dos técnicos" cents={i.technicianShareCents} />
-        <StatCard label="Despesas operacionais" cents={i.operationalExpensesCents} tone="neg" />
-        <StatCard label="Resultado econômico" cents={i.economicResultCents} tone="auto" />
-        <StatCard label="Recebimentos efetivos (empresa)" cents={i.receivedByCompanyCents} />
-        <StatCard label="Contas a pagar" cents={i.payablesCents} hint="Total em aberto" />
-        <StatCard label="Contas a receber" cents={i.receivablesCents} hint="Total em aberto" />
-        <StatCard label="Saldo das contas" cents={data.cash.totals.closingCents} hint={`Posição até ${formatISODate(end)}`} tone="auto" />
+      <Criteria>receitas = parte da MaqnoLar nas OS concluídas + receitas manuais recebidas; despesas = valores pagos no período.</Criteria>
+      <ExportButtons data={{ ...cashflowReport(data.report.revenues, data.report.expenses, { start, end }), title: "Relatório Financeiro" }} />
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+        <StatCard label="Receitas da MaqnoLar" cents={i.companyEconomicRevenueCents} tone="pos" />
+        <StatCard label="Despesas da MaqnoLar" cents={i.operationalExpensesCents} tone="neg" />
+        <StatCard label="Lucro da MaqnoLar" cents={i.economicResultCents} tone="auto" />
       </div>
-
       <section className="grid gap-2">
-        <h2 className="font-display text-base font-semibold">Movimentações efetivas</h2>
-        <div className="grid grid-cols-2 gap-2 sm:max-w-xl">
-          <Select value={kind} onValueChange={setKind}><SelectTrigger aria-label="Tipo"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="todos">Todos os tipos</SelectItem>{Object.entries(MOVEMENT_LABELS).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent></Select>
-          <Select value={account} onValueChange={setAccount}><SelectTrigger aria-label="Conta"><SelectValue /></SelectTrigger>
-            <SelectContent><SelectItem value="todas">Todas as contas</SelectItem>{(accounts ?? []).filter((a) => a.ownership === "empresa").map((a) => <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>)}<SelectItem value="none">Sem conta definida</SelectItem></SelectContent></Select>
-        </div>
-        {movements.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma movimentação no período e filtros selecionados.</p>}
-        <div className="grid gap-2 md:hidden">
+        <h2 className="font-display text-base font-semibold">Movimentações</h2>
+        {movements.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma movimentação no período.</p>}
+        <div className="grid gap-2">
           {movements.map((m) => (
-            <div key={m.id} className="flex items-start justify-between gap-2 rounded-md border p-3 text-sm">
-              <div className="min-w-0">
-                <p className="font-medium">{m.description}</p>
-                <p className="text-xs text-muted-foreground">{formatISODate(m.date)} · {MOVEMENT_LABELS[m.kind as MovementKind]} · {accName(m.accountId)}</p>
-              </div>
+            <div key={m.id} className="grid grid-cols-[minmax(0,1fr)_auto] gap-2 rounded-md border p-3 text-sm">
+              <div className="min-w-0"><p className="font-medium">{m.description}</p><p className="text-xs text-muted-foreground">{formatISODate(m.date)}</p></div>
               <p className={`shrink-0 font-semibold ${m.amountCents < 0 ? "text-destructive" : "text-primary"}`}>{m.amountCents < 0 ? "−" : "+"}{formatBRL(Math.abs(m.amountCents))}</p>
             </div>
           ))}
         </div>
-        <Card className="hidden md:block"><CardContent className="overflow-x-auto p-0">
-          <table className="w-full text-sm">
-            <thead className="text-left text-xs text-muted-foreground"><tr className="border-b"><th className="p-3">Data</th><th className="p-3">Descrição</th><th className="p-3">Tipo</th><th className="p-3">Conta</th><th className="p-3 text-right">Valor</th></tr></thead>
-            <tbody>
-              {movements.map((m) => (
-                <tr key={m.id} className="border-b last:border-0">
-                  <td className="p-3 whitespace-nowrap">{formatISODate(m.date)}</td><td className="p-3">{m.description}</td>
-                  <td className="p-3">{MOVEMENT_LABELS[m.kind as MovementKind]}</td><td className="p-3">{accName(m.accountId)}</td>
-                  <td className={`p-3 text-right font-semibold whitespace-nowrap ${m.amountCents < 0 ? "text-destructive" : "text-primary"}`}>{m.amountCents < 0 ? "−" : "+"}{formatBRL(Math.abs(m.amountCents))}</td>
-                </tr>
-              ))}
-            </tbody>
-            <tfoot><tr className="border-t bg-muted/50 text-sm font-semibold"><td className="p-3" colSpan={4}>Totais do filtro (entradas / saídas)</td><td className="p-3 text-right whitespace-nowrap">+{formatBRL(totIn)} / −{formatBRL(totOut)}</td></tr></tfoot>
-          </table>
-        </CardContent></Card>
-        <p className="text-xs text-muted-foreground md:hidden">Totais do filtro: +{formatBRL(totIn)} / −{formatBRL(totOut)}</p>
       </section>
     </>
   );
