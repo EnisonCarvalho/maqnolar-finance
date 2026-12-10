@@ -202,7 +202,9 @@ export function computeAccountFlows(accounts: Account[], movements: Movement[], 
 }
 
 export type IndicatorInput = {
-  orders: { orderId: string; competenceDate: string; totalCents: number; companyShareCents: number; technicianShareCents: number; partsCents: number; cancelled: boolean }[];
+  orders: { orderId: string; competenceDate: string; totalCents: number; companyShareCents: number; technicianShareCents: number; partsCents: number; cancelled: boolean; concluded?: boolean }[];
+  /** Baixas de despesas: quando informadas, despesas = valores efetivamente pagos no período. */
+  expensePayments?: { amount_cents: number; paid_at: string; status: string }[];
   customerPayments: RawFinance["customerPayments"];
   otherRevenues: RawFinance["otherRevenues"];
   expenses: { id: string; amount_cents: number; competence_date: string; due_date: string; status: string; paid_cents: number }[];
@@ -226,14 +228,16 @@ export type Indicators = {
 const within = (d: string | null | undefined, s: string, e: string) => Boolean(d) && d! >= s && d! <= e;
 
 export function computeIndicators(input: IndicatorInput, start: string, end: string): Indicators {
-  const ord = input.orders.filter((o) => !o.cancelled && within(o.competenceDate, start, end));
+  const ord = input.orders.filter((o) => !o.cancelled && o.concluded !== false && within(o.competenceDate, start, end));
   const grossBillingCents = ord.reduce((s, o) => s + o.totalCents, 0);
   const companyShare = ord.reduce((s, o) => s + o.companyShareCents, 0);
-  const otherRevenueCents = input.otherRevenues.filter((r) => r.status === "ativo" && within(r.competence_date, start, end)).reduce((s, r) => s + r.amount_cents, 0);
+  const otherRevenueCents = input.otherRevenues.filter((r) => r.status === "ativo" && within(r.received_at ?? r.competence_date, start, end)).reduce((s, r) => s + r.amount_cents, 0);
   const pays = input.customerPayments.filter((p) => p.status === "ativo" && within(p.paid_at, start, end));
   const sumBy = (t: string) => pays.filter((p) => p.receiver_type === t).reduce((s, p) => s + p.amount_cents, 0);
   const otherReceived = input.otherRevenues.filter((r) => r.status === "ativo" && within(r.received_at, start, end)).reduce((s, r) => s + r.amount_cents, 0);
-  const operationalExpensesCents = input.expenses.filter((e) => e.status !== "cancelada" && within(e.competence_date, start, end)).reduce((s, e) => s + e.amount_cents, 0);
+  const operationalExpensesCents = input.expensePayments
+    ? input.expensePayments.filter((p) => p.status === "ativo" && within(p.paid_at, start, end)).reduce((s, p) => s + p.amount_cents, 0)
+    : input.expenses.filter((e) => e.status !== "cancelada" && within(e.competence_date, start, end)).reduce((s, e) => s + e.amount_cents, 0);
 
   const receivedByOrder = new Map<string, number>();
   for (const p of input.customerPayments) if (p.status === "ativo") receivedByOrder.set(p.order_id, (receivedByOrder.get(p.order_id) ?? 0) + p.amount_cents);

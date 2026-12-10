@@ -323,12 +323,14 @@ async function loadAll(supabase: any) {
     supabase.from("expenses").select("id, amount_cents, competence_date, due_date, status, description, finance_categories(name)"),
     supabase.from("partner_movements").select("id, partner_id, type, amount_cents, movement_date, account_id, status, description"),
     supabase.from("profit_distribution_payments").select("id, distribution_id, partner_id, amount_cents, paid_at, account_id, status"),
+    supabase.from("finance_categories").select("id, name"),
   ]);
   for (const r of q) dbErr(r.error);
-  const [acc, cp, or, ep, pp, tt, at, of, ex, pm, dp] = q.map((r: any) => r.data ?? []);
+  const [acc, cp, or, ep, pp, tt, at, of, ex, pm, dp, fc] = q.map((r: any) => r.data ?? []);
   const paidByExpense = new Map<string, number>();
   for (const p of ep) if (p.status === "ativo") paidByExpense.set(p.expense_id, (paidByExpense.get(p.expense_id) ?? 0) + p.amount_cents);
   return {
+    categoryNames: new Map<string, string>((fc as any[]).map((c) => [c.id, c.name])),
     accounts: acc as any[],
     raw: {
       customerPayments: cp.map((p: any) => ({ ...p, code: p.service_orders?.code })),
@@ -350,6 +352,8 @@ async function loadAll(supabase: any) {
       partsCents: f.kind === "servico" ? Math.max(f.total_cents - f.labor_cents, 0) : 0,
       cancelled: f.service_orders?.status === "cancelado",
       finalized: f.service_orders?.status === "finalizado" || f.service_orders?.status === "visita_concluida",
+      // Atendimento concluído = operação já resolvida (recebido e dividido na finalização).
+      concluded: ["finalizado", "visita_concluida", "servico_concluido"].includes(f.service_orders?.status),
       code: f.service_orders?.code ?? "",
       technicianId: f.service_orders?.technician_id ?? null,
       technicianName: f.service_orders?.technicians?.full_name ?? "Sem técnico",
@@ -361,6 +365,15 @@ async function loadAll(supabase: any) {
   };
 }
 
+function reportMovements(r: ReturnType<typeof buildFinanceReportLines>) {
+  const all = [
+    ...r.revenues.map((l, i) => ({ id: `r${i}`, date: l.date, description: l.manual ? [l.category, l.description].filter(Boolean).join(" — ") : `${l.category} ${l.description} · ${l.technician}`, amountCents: l.amountCents })),
+    ...r.expenses.map((l, i) => ({ id: `d${i}`, date: l.date, description: `Despesa · ${l.description}`, amountCents: -l.amountCents })),
+  ].sort((a, b) => a.date.localeCompare(b.date) || b.amountCents - a.amountCents);
+  let bal = 0;
+  return all.map((m) => ({ ...m, kind: "outro" as const, accountId: null as string | null, technicianId: null as string | null, balanceCents: (bal += m.amountCents) }));
+}
+
 export const getFinanceOverview = createServerFn({ method: "POST" })
   .middleware([requireSupabaseAuth])
   .inputValidator((i: { start: string; end: string }) => ({ start: reqDate(i.start, "Data inicial"), end: reqDate(i.end, "Data final") }))
@@ -370,7 +383,7 @@ export const getFinanceOverview = createServerFn({ method: "POST" })
     const movements = buildSpreadsheetMovements(all.raw as any, all.orders);
     const sheet = spreadsheetCash(movements, data.start, data.end);
     const cash = sheet.cash;
-    const indicators = computeIndicators({ orders: all.orders, customerPayments: all.raw.customerPayments, otherRevenues: all.raw.otherRevenues, expenses: all.expenses }, data.start, data.end);
+    const indicators = computeIndicators({ orders: all.orders, customerPayments: all.raw.customerPayments, otherRevenues: all.raw.otherRevenues, expenses: all.expenses, expensePayments: all.raw.expensePayments }, data.start, data.end);
     indicators.receivedByCompanyCents = sheet.cash.totals.inflowCents;
     // Previsto no período: despesas a vencer e receitas avulsas a receber
     const plannedOut = all.expenses.filter((e: any) => e.status !== "cancelada" && e.due_date >= data.start && e.due_date <= data.end).reduce((s: number, e: any) => s + Math.max(e.amount_cents - e.paid_cents, 0), 0);
@@ -383,7 +396,7 @@ export const getFinanceOverview = createServerFn({ method: "POST" })
     for (let k = 0; k < 24; k++) {
       const ms = `${cy}-${String(cm).padStart(2, "0")}-01`;
       const me = new Date(Date.UTC(cy, cm, 0)).toISOString().slice(0, 10);
-      const mi = computeIndicators({ orders: all.orders, customerPayments: all.raw.customerPayments, otherRevenues: all.raw.otherRevenues, expenses: all.expenses }, ms, me);
+      const mi = computeIndicators({ orders: all.orders, customerPayments: all.raw.customerPayments, otherRevenues: all.raw.otherRevenues, expenses: all.expenses, expensePayments: all.raw.expensePayments }, ms, me);
       if (mi.companyEconomicRevenueCents !== 0 || mi.operationalExpensesCents !== 0 || k === 0) monthly.push({ month: ms, revenueCents: mi.companyEconomicRevenueCents, expensesCents: mi.operationalExpensesCents, profitCents: mi.economicResultCents });
       cm -= 1; if (cm === 0) { cm = 12; cy -= 1; }
     }
@@ -392,13 +405,14 @@ export const getFinanceOverview = createServerFn({ method: "POST" })
       monthly,
       cash,
       planned: { inflowCents: plannedIn, outflowCents: plannedOut },
-      movements: sheet.movements,
+      // Movimentações = mesma apuração dos indicadores (OS concluídas + receitas manuais − despesas pagas).
+      movements: reportMovements(buildFinanceReportLines(all.orders, all.raw.otherRevenues, all.raw.expensePayments.map((p: any) => ({ status: p.status === "ativo" ? "paga" : "cancelada", competence_date: p.paid_at, amount_cents: p.amount_cents, description: p.description, finance_categories: null })), data.start, data.end)),
       unassignedCount: 0,
       // Linhas dos relatórios PDF/Excel: mesmos filtros de computeIndicators (totais iguais ao painel).
-      report: buildFinanceReportLines(all.orders, all.raw.otherRevenues, all.expenses, data.start, data.end),
+      report: buildFinanceReportLines(all.orders, all.raw.otherRevenues, all.raw.expensePayments.map((p: any) => ({ status: p.status === "ativo" ? "paga" : "cancelada", competence_date: p.paid_at, amount_cents: p.amount_cents, description: p.description, finance_categories: { name: all.categoryNames.get(p.category_id) ?? "Sem categoria" } })), data.start, data.end),
       closings: closings ?? [],
       // Uma linha por OS confirmada (order_financials é único por OS); só a parte da MaqnoLar conta como receita.
-      confirmedOrders: all.orders.filter((o) => !o.cancelled && o.competenceDate >= data.start && o.competenceDate <= data.end)
+      confirmedOrders: all.orders.filter((o) => !o.cancelled && o.concluded && o.competenceDate >= data.start && o.competenceDate <= data.end)
         .map((o) => {
           const active = all.raw.customerPayments.filter((p: any) => p.order_id === o.orderId && p.status === "ativo");
           const received = active.reduce((s: number, p: any) => s + p.amount_cents, 0);
@@ -421,7 +435,7 @@ export const closeMonth = createServerFn({ method: "POST" })
     const end = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
     const all = await loadAll(context.supabase);
     const cash = spreadsheetCash(buildSpreadsheetMovements(all.raw as any, all.orders), data.month, end).cash;
-    const indicators = computeIndicators({ orders: all.orders, customerPayments: all.raw.customerPayments, otherRevenues: all.raw.otherRevenues, expenses: all.expenses }, data.month, end);
+    const indicators = computeIndicators({ orders: all.orders, customerPayments: all.raw.customerPayments, otherRevenues: all.raw.otherRevenues, expenses: all.expenses, expensePayments: all.raw.expensePayments }, data.month, end);
     indicators.receivedByCompanyCents = cash.totals.inflowCents;
     const { error } = await context.supabase.from("monthly_closings").insert({ month: data.month, snapshot: { indicators, cash }, notes: data.notes });
     dbErr(error);

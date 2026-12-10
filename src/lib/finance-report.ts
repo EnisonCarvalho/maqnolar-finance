@@ -13,19 +13,19 @@ export type ExpenseLine = { date: string; type: "Despesa"; category: string; des
 const within = (d: string | null | undefined, s: string, e: string) => !!d && d.slice(0, 10) >= s && d.slice(0, 10) <= e;
 
 export function buildFinanceReportLines(
-  orders: { cancelled: boolean; technicianId: string | null; competenceDate: string; companyShareCents: number; equipmentName?: string; technicianName: string; code: string; kind: string }[],
-  otherRevenues: { status: string; competence_date: string; amount_cents: number; description?: string | null; finance_categories?: { name: string } | null }[],
+  orders: { cancelled: boolean; concluded?: boolean; technicianId: string | null; competenceDate: string; companyShareCents: number; equipmentName?: string; technicianName: string; code: string; kind: string }[],
+  otherRevenues: { status: string; competence_date: string; received_at?: string | null; amount_cents: number; description?: string | null; finance_categories?: { name: string } | null }[],
   expenses: { status: string; competence_date: string; amount_cents: number; description?: string | null; finance_categories?: { name: string } | null }[],
   start: string,
   end: string,
 ) {
   const revenues: RevenueLine[] = [
-    ...orders.filter((o) => !o.cancelled && within(o.competenceDate, start, end)).map((o) => ({
+    ...orders.filter((o) => !o.cancelled && o.concluded !== false && within(o.competenceDate, start, end)).map((o) => ({
       date: o.competenceDate, type: "Receita" as const, technicianId: o.technicianId, manual: false, equipment: o.equipmentName || "—", technician: o.technicianName,
       category: o.kind === "visita" ? "Visita" : "Serviço", description: o.code, amountCents: o.companyShareCents,
     })),
-    ...otherRevenues.filter((r) => r.status === "ativo" && within(r.competence_date, start, end)).map((r) => ({
-      date: r.competence_date.slice(0, 10), type: "Receita" as const, technicianId: null, manual: true, equipment: "", technician: "",
+    ...otherRevenues.filter((r) => r.status === "ativo" && within(r.received_at ?? r.competence_date, start, end)).map((r) => ({
+      date: (r.received_at ?? r.competence_date).slice(0, 10), type: "Receita" as const, technicianId: null, manual: true, equipment: "", technician: "",
       category: r.finance_categories?.name ?? "Receita manual", description: r.description ?? "", amountCents: r.amount_cents,
     })),
   ].sort((a, b) => a.date.localeCompare(b.date));
@@ -60,13 +60,13 @@ type Period = { start: string; end: string };
 
 export function revenueReport(lines: RevenueLine[], period: Period): ReportData {
   const t = sum(lines);
-  return { title: "Relatório de Receitas", period, criteria: "Competência: conclusão do atendimento ou data da receita manual. Somente a parte da MaqnoLar (peças, taxas e ganhos dos técnicos já descontados).",
+  return { title: "Relatório de Receitas", period, criteria: "Atendimentos concluídos (data de conclusão) e receitas manuais recebidas. Somente a parte da MaqnoLar (peças, taxas e ganhos dos técnicos já descontados).",
     indicators: [{ label: "Total de receitas da MaqnoLar", text: formatBRL(t), cents: t }], columns: [], colTypes: [], rows: [], sections: [revenueSection(lines)] };
 }
 
 export function expenseReport(lines: ExpenseLine[], period: Period): ReportData {
   const t = sum(lines);
-  return { title: "Relatório de Despesas", period, criteria: "Competência da despesa; despesas canceladas não entram.",
+  return { title: "Relatório de Despesas", period, criteria: "Despesas efetivamente pagas pela MaqnoLar no período (data do pagamento).",
     indicators: [{ label: "Total de despesas da MaqnoLar", text: formatBRL(t), cents: t }], columns: [], colTypes: [], rows: [], sections: [expenseSection(lines)] };
 }
 

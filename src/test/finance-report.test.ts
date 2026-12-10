@@ -27,3 +27,17 @@ describe("relatórios financeiros", () => {
     expect(blob.size).toBeGreaterThan(1000);
   });
 });
+
+import { computeIndicators } from "@/lib/cashflow-math";
+describe("apuração: OS concluídas + despesas pagas", () => {
+  it("conta só OS concluídas e só despesas efetivamente pagas", () => {
+    const o = (id: string, c: number, concluded: boolean, cancelled = false) => ({ orderId: id, competenceDate: "2026-11-10", totalCents: c * 2, companyShareCents: c, technicianShareCents: c, partsCents: 0, cancelled, concluded });
+    const i = computeIndicators({
+      orders: [o("a", 94675, true), o("b", 1000, true), o("c", 5000, false), o("d", 7000, true, true)],
+      customerPayments: [], otherRevenues: [],
+      expenses: [{ id: "x", amount_cents: 99999, competence_date: "2026-11-05", due_date: "2026-11-05", status: "pendente", paid_cents: 0 }],
+      expensePayments: [{ amount_cents: 56976, paid_at: "2026-11-25", status: "ativo" }, { amount_cents: 11400, paid_at: "2026-11-18", status: "estornado" }],
+    }, "2026-11-01", "2026-11-30");
+    expect([i.companyEconomicRevenueCents, i.operationalExpensesCents, i.economicResultCents]).toEqual([95675, 56976, 38699]);
+  });
+});
