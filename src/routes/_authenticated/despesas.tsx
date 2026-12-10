@@ -1,3 +1,5 @@
+import { ExportButtons } from "@/components/report-export-buttons";
+import { expenseReport } from "@/lib/finance-report";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -129,6 +131,7 @@ function Content() {
 
         <TabsContent value="despesas" className="grid gap-4">
           <PeriodFilter period={period} />
+          <ExportButtons data={expenseReport(list.filter((e) => e.status !== "cancelada").map((e) => ({ date: e.competence_date, type: "Despesa" as const, category: catName(e.category_id), description: e.description, amountCents: e.amount_cents })), period.range)} />
           {overview && (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               <StatCard label="Receita da MaqnoLar" cents={overview.indicators.companyEconomicRevenueCents} tone="pos" hint="Parte confirmada (peças já abatidas) + avulsas" />

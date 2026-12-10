@@ -36,6 +36,7 @@ const adminGroups: { label: string; items: Item[] }[] = [
       { label: "Receitas", icon: TrendingUp, to: "/receitas" },
       { label: "Despesas", icon: TrendingDown, to: "/despesas" },
       { label: "Fluxo de caixa", icon: LineChart, to: "/fluxo-de-caixa" },
+      { label: "Composição financeira", icon: Percent, to: "/divisao-financeira" },
     ],
   },
   {

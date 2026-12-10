@@ -1,3 +1,5 @@
+import { ExportButtons } from "@/components/report-export-buttons";
+import { revenueReport } from "@/lib/finance-report";
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -65,6 +67,7 @@ function Content() {
   return <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
     <h1 className="font-display text-2xl font-semibold md:text-3xl">Receitas</h1>
     <PeriodFilter period={period} />
+    {data && <ExportButtons data={revenueReport(data.report.revenues.filter((l) => tech === "todos" || (!l.manual && l.technicianId === tech)), period.range)} />}
     <Select value={tech} onValueChange={setTech}><SelectTrigger aria-label="Técnico" className="w-full sm:max-w-xs"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="todos">Todos os técnicos</SelectItem>{(technicians ?? []).map((t) => <SelectItem key={t.id} value={t.id}>{t.full_name}</SelectItem>)}</SelectContent></Select>
     <div className="grid grid-cols-2 gap-2"><StatCard label="Receitas da MaqnoLar (OS)" cents={totals.company} tone="pos" /><StatCard label="Parte dos técnicos" cents={totals.technician} /></div>
     {isLoading && <p className="text-sm text-muted-foreground">Carregando…</p>}

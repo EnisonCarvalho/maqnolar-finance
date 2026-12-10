@@ -1,3 +1,4 @@
+import { buildFinanceReportLines } from "@/lib/finance-report";
 import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { refundSplit } from "@/lib/refund-math";
@@ -313,13 +314,13 @@ async function loadAll(supabase: any) {
   const q = await Promise.all([
     supabase.from("financial_accounts").select("*").order("name"),
     supabase.from("customer_payments").select("id, order_id, amount_cents, paid_at, receiver_type, receiver_technician_id, account_id, status, service_orders(code)"),
-    supabase.from("other_revenues").select("id, description, amount_cents, competence_date, received_at, account_id, category_id, status"),
+    supabase.from("other_revenues").select("id, description, amount_cents, competence_date, received_at, account_id, category_id, status, finance_categories(name)"),
     supabase.from("expense_payments").select("id, expense_id, amount_cents, paid_at, account_id, status, expenses(description, category_id)"),
     supabase.from("part_purchases").select("id, order_id, total_cents, purchased_at, buyer_type, account_id, description"),
     supabase.from("technician_transfers").select("id, technician_id, amount_cents, transfer_date, direction, account_id, status"),
     supabase.from("account_transfers").select("id, from_account_id, to_account_id, amount_cents, transfer_date, status"),
-    supabase.from("order_financials").select("order_id, total_cents, company_share_cents, technician_share_cents, parts_estimated_cents, labor_cents, kind, created_at, service_orders(code, status, technician_id, completed_at, opened_at, customers(full_name), technicians(full_name))"),
-    supabase.from("expenses").select("id, amount_cents, competence_date, due_date, status"),
+    supabase.from("order_financials").select("order_id, total_cents, company_share_cents, technician_share_cents, parts_estimated_cents, labor_cents, kind, created_at, service_orders(code, status, technician_id, completed_at, opened_at, customers(full_name), technicians(full_name), equipment_types(name))"),
+    supabase.from("expenses").select("id, amount_cents, competence_date, due_date, status, description, finance_categories(name)"),
     supabase.from("partner_movements").select("id, partner_id, type, amount_cents, movement_date, account_id, status, description"),
     supabase.from("profit_distribution_payments").select("id, distribution_id, partner_id, amount_cents, paid_at, account_id, status"),
   ]);
@@ -353,6 +354,7 @@ async function loadAll(supabase: any) {
       technicianId: f.service_orders?.technician_id ?? null,
       technicianName: f.service_orders?.technicians?.full_name ?? "Sem técnico",
       customerName: f.service_orders?.customers?.full_name ?? "",
+      equipmentName: f.service_orders?.equipment_types?.name ?? "",
       kind: f.kind as string,
     })),
     expenses: ex.map((e: any) => ({ ...e, paid_cents: paidByExpense.get(e.id) ?? 0 })),
@@ -392,6 +394,8 @@ export const getFinanceOverview = createServerFn({ method: "POST" })
       planned: { inflowCents: plannedIn, outflowCents: plannedOut },
       movements: sheet.movements,
       unassignedCount: 0,
+      // Linhas dos relatórios PDF/Excel: mesmos filtros de computeIndicators (totais iguais ao painel).
+      report: buildFinanceReportLines(all.orders, all.raw.otherRevenues, all.expenses, data.start, data.end),
       closings: closings ?? [],
       // Uma linha por OS confirmada (order_financials é único por OS); só a parte da MaqnoLar conta como receita.
       confirmedOrders: all.orders.filter((o) => !o.cancelled && o.competenceDate >= data.start && o.competenceDate <= data.end)

@@ -16,6 +16,8 @@ import { MOVEMENT_LABELS, type MovementKind } from "@/lib/cashflow-math";
 import { techniciansQuery } from "@/lib/orders-queries";
 import { accountsQuery, PeriodFilter, ReasonDialog, StatCard, usePeriod } from "@/components/finance-ui";
 import { formatISODate } from "@/components/finance-shared";
+import { ExportButtons } from "@/components/report-export-buttons";
+import { cashflowReport } from "@/lib/finance-report";
 import { useSession } from "@/hooks/use-session";
 import { NoAccess } from "@/components/no-access";
 
@@ -75,6 +77,7 @@ function Content() {
 
       {data && i && (
         <>
+          <ExportButtons data={cashflowReport(data.report.revenues, data.report.expenses, period.range)} />
           <section className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <StatCard label="Receitas da MaqnoLar" cents={i.companyEconomicRevenueCents} hint="Ganho da empresa nas OS + receitas manuais" tone="pos" />
             <StatCard label="Despesas da MaqnoLar" cents={i.operationalExpensesCents} tone="neg" />

@@ -9,7 +9,7 @@ export function ExportButtons({ data }: { data: ReportData }) {
   const [pending, setPending] = useState<"pdf" | "xlsx" | null>(null);
 
   const run = async (kind: "pdf" | "xlsx") => {
-    const empty = data.rows.length === 0 && data.indicators.every((i) => !i.cents);
+    const empty = data.sections ? data.sections.every((sec) => sec.rows.length === 0) : data.rows.length === 0 && data.indicators.every((i) => !i.cents);
     if (empty) {
       toast.error("Não há registros para exportar no período e filtros selecionados.");
       return;
