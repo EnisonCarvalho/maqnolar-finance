@@ -1871,8 +1871,10 @@ export type Database = {
           created_at: string
           id: string
           kind: string
+          region: string
           technician_fixed_cents: number | null
           technician_percent: number | null
+          total_cents: number | null
           valid_from: string
           valid_until: string | null
         }
@@ -1883,8 +1885,10 @@ export type Database = {
           created_at?: string
           id?: string
           kind: string
+          region?: string
           technician_fixed_cents?: number | null
           technician_percent?: number | null
+          total_cents?: number | null
           valid_from?: string
           valid_until?: string | null
         }
@@ -1894,8 +1898,10 @@ export type Database = {
           created_at?: string
           id?: string
           kind?: string
+          region?: string
           technician_fixed_cents?: number | null
           technician_percent?: number | null
+          total_cents?: number | null
           valid_from?: string
           valid_until?: string | null
         }
@@ -2201,6 +2207,28 @@ export type Database = {
         }
         Returns: undefined
       }
+      get_financial_rule: {
+        Args: { _city?: string; _kind: string }
+        Returns: {
+          company_fixed_cents: number | null
+          company_percent: number | null
+          created_at: string
+          id: string
+          kind: string
+          region: string
+          technician_fixed_cents: number | null
+          technician_percent: number | null
+          total_cents: number | null
+          valid_from: string
+          valid_until: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "split_rules"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       has_role: {
         Args: {
           _role: Database["public"]["Enums"]["app_role"]
@@ -2246,6 +2274,18 @@ export type Database = {
           _reason: string
           _total: number
           _warranty_days?: number
+        }
+        Returns: undefined
+      }
+      save_financial_rule: {
+        Args: {
+          _company?: number
+          _company_percent?: number
+          _kind: string
+          _region: string
+          _technician?: number
+          _technician_percent?: number
+          _total?: number
         }
         Returns: undefined
       }

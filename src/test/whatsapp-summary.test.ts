@@ -4,11 +4,11 @@ import { completionSummaryText, whatsappLink } from "@/lib/whatsapp-summary";
 const base = { code: "ATD-TESTE", customerName: "Cliente Fictício", technicianName: "Técnico Fictício", completedAt: "2026-11-17T15:00:00Z" };
 
 describe("resumo de conclusão no WhatsApp", () => {
-  it("visita traz total R$30 e divisão 20/10", () => {
-    const t = completionSummaryText({ ...base, kind: "visita" });
+  it("visita mostra valores oficiais de Fortaleza", () => {
+    const t = completionSummaryText({ ...base, kind: "visita", visit: { totalCents: 4000, technicianShareCents: 2500, companyShareCents: 1500 } });
     expect(t).toContain("Somente visita realizada");
-    expect(t).toMatch(/Total: R\$\s?30,00/);
-    expect(t).toMatch(/Técnico: R\$\s?20,00 · MaqnoLar: R\$\s?10,00/);
+    expect(t).toMatch(/Total: R\$\s?40,00/);
+    expect(t).toMatch(/Técnico: R\$\s?25,00 · MaqnoLar: R\$\s?15,00/);
   });
   it("serviço lista peças com valores", () => {
     const t = completionSummaryText({ ...base, kind: "servico", totalCents: 25000, parts: [{ description: "Capacitor", cents: 4000 }] });

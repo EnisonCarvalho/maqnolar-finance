@@ -10,6 +10,7 @@ export type CompletionSummaryInput = {
   completedAt: string | null | undefined;
   kind: "visita" | "servico";
   totalCents?: number | null;
+  visit?: { totalCents: number; technicianShareCents: number; companyShareCents: number } | null;
   parts?: { description: string; cents: number }[] | null;
 };
 
@@ -22,7 +23,9 @@ export function completionSummaryText(i: CompletionSummaryInput): string {
     `Data: ${date}`,
   ];
   if (i.kind === "visita") {
-    lines.push("Tipo: Somente visita realizada", `Total: ${formatBRL(3000)}`, `Técnico: ${formatBRL(2000)} · MaqnoLar: ${formatBRL(1000)}`);
+    lines.push("Tipo: Somente visita realizada");
+    if (i.visit) lines.push(`Total: ${formatBRL(i.visit.totalCents)}`, `Técnico: ${formatBRL(i.visit.technicianShareCents)} · MaqnoLar: ${formatBRL(i.visit.companyShareCents)}`);
+    else lines.push("Valores: aguardando conferência da regra regional");
   } else {
     lines.push("Tipo: Serviço concluído", `Total cobrado: ${i.totalCents == null ? "Não informado" : formatBRL(i.totalCents)}`);
     const parts = i.parts ?? [];

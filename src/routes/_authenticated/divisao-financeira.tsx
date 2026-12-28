@@ -5,7 +5,8 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useSession } from "@/hooks/use-session";
 import { formatBRL, parseBRLToCents, formatDateBR } from "@/lib/format";
-import type { Tables, TablesInsert } from "@/integrations/supabase/types";
+import type { Tables } from "@/integrations/supabase/types";
+import { validateVisitAmounts, validateSplitPercentages } from "@/lib/financial-rules";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -51,23 +52,25 @@ function SplitRulesPage() {
   }
 
   const rules = data ?? [];
-  const currentVisita = rules.find((r) => r.kind === "visita" && !r.valid_until);
+  const currentFortaleza = rules.find((r) => r.kind === "visita" && r.region === "fortaleza" && !r.valid_until);
+  const currentDemais = rules.find((r) => r.kind === "visita" && r.region === "demais" && !r.valid_until);
   const currentMaoObra = rules.find((r) => r.kind === "mao_obra" && !r.valid_until);
   const history = rules.filter((r) => r.valid_until);
-  const refresh = () => qc.invalidateQueries({ queryKey: ["split-rules"] });
+  const refresh = () => qc.invalidateQueries();
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold md:text-3xl">Composição financeira</h1>
         <p className="mt-1 text-muted-foreground">
-          Regras de divisão entre técnico e MaqnoLar. Mudanças valem apenas para os próximos atendimentos — o histórico
+          Regras de divisão entre técnico e MaqnoLar. Mudanças valem para atendimentos ainda não finalizados e futuros — o histórico
           de cada atendimento preserva a regra aplicada.
         </p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        <VisitaRuleCard current={currentVisita} onDone={refresh} />
+        <VisitaRuleCard region="fortaleza" current={currentFortaleza} onDone={refresh} />
+        <VisitaRuleCard region="demais" current={currentDemais} onDone={refresh} />
         <MaoObraRuleCard current={currentMaoObra} onDone={refresh} />
       </div>
 
@@ -81,7 +84,7 @@ function SplitRulesPage() {
           {history.map((r) => (
             <div key={r.id} className="flex flex-wrap justify-between gap-2 border-b py-2 last:border-0">
               <span>
-                <strong>{r.kind === "visita" ? "Visita técnica" : "Mão de obra"}</strong> —{" "}
+                <strong>{r.kind === "visita" ? `Visita · ${r.region === "fortaleza" ? "Fortaleza" : r.region === "demais" ? "Demais cidades" : "Regra anterior"}` : "Mão de obra"}</strong> —{" "}
                 {r.kind === "visita"
                   ? `técnico ${formatBRL(r.technician_fixed_cents)} / MaqnoLar ${formatBRL(r.company_fixed_cents)}`
                   : `técnico ${r.technician_percent}% / MaqnoLar ${r.company_percent}%`}
@@ -97,84 +100,38 @@ function SplitRulesPage() {
   );
 }
 
-async function replaceRule(current: SplitRule | undefined, insert: TablesInsert<"split_rules">) {
-  if (current) {
-    const { error } = await supabase
-      .from("split_rules")
-      .update({ valid_until: new Date().toISOString() })
-      .eq("id", current.id);
-    if (error) return error.message;
-  }
-  const { error } = await supabase.from("split_rules").insert(insert);
-  return error?.message ?? null;
-}
-
-function VisitaRuleCard({ current, onDone }: { current?: SplitRule | undefined; onDone: () => void }) {
+function VisitaRuleCard({ region, current, onDone }: { region: "fortaleza" | "demais"; current?: SplitRule | undefined; onDone: () => void }) {
   const [busy, setBusy] = useState(false);
+  const [total, setTotal] = useState("");
   const [tecnico, setTecnico] = useState("");
   const [empresa, setEmpresa] = useState("");
-
+  const label = region === "fortaleza" ? "Fortaleza" : "Demais cidades";
   async function submit(e: FormEvent) {
     e.preventDefault();
-    const t = parseBRLToCents(tecnico);
-    const m = parseBRLToCents(empresa);
-    if (t == null || m == null || t < 0 || m < 0) {
-      toast.error("Informe valores válidos para técnico e MaqnoLar.");
-      return;
-    }
+    const t = parseBRLToCents(tecnico), m = parseBRLToCents(empresa), v = parseBRLToCents(total);
+    try { if (t == null || m == null || v == null) throw new Error("Informe total e parcelas válidos."); validateVisitAmounts(v, t, m); }
+    catch (error) { toast.error(error instanceof Error ? error.message : "Valores inválidos."); return; }
     setBusy(true);
-    const err = await replaceRule(current, {
-      kind: "visita",
-      technician_fixed_cents: t,
-      company_fixed_cents: m,
-    });
+    const { error } = await supabase.rpc("save_financial_rule", { _kind: "visita", _region: region, _total: v!, _technician: t!, _company: m! });
     setBusy(false);
-    if (err) {
-      toast.error(err);
-      return;
-    }
-    toast.success("Regra de visita atualizada. Vale para os próximos atendimentos.");
-    setTecnico("");
-    setEmpresa("");
-    onDone();
+    if (error) { toast.error(error.message); return; }
+    toast.success("Regra de visita atualizada. Atendimentos concluídos preservados.");
+    setTotal(""); setTecnico(""); setEmpresa(""); onDone();
   }
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Visita técnica (orçamento não aprovado)</CardTitle>
-        <CardDescription>
-          Valor fixo pago pelo cliente quando o orçamento não é aprovado. Se o orçamento for aprovado, a visita não é
-          cobrada à parte.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <p className="text-sm">
-          Regra atual: cliente paga{" "}
-          <strong>
-            {formatBRL((current?.technician_fixed_cents ?? 0) + (current?.company_fixed_cents ?? 0))}
-          </strong>{" "}
-          — técnico <strong>{formatBRL(current?.technician_fixed_cents)}</strong>, MaqnoLar{" "}
-          <strong>{formatBRL(current?.company_fixed_cents)}</strong>.
-        </p>
-        <form onSubmit={submit} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Parte do técnico (R$)</Label>
-              <Input inputMode="decimal" placeholder="20,00" value={tecnico} onChange={(e) => setTecnico(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label>Parte da MaqnoLar (R$)</Label>
-              <Input inputMode="decimal" placeholder="10,00" value={empresa} onChange={(e) => setEmpresa(e.target.value)} />
-            </div>
-          </div>
-          <Button type="submit" disabled={busy}>
-            {busy ? "Salvando..." : "Salvar nova regra de visita"}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
-  );
+  return <Card>
+    <CardHeader><CardTitle>Somente visita · {label}</CardTitle><CardDescription>{region === "fortaleza" ? "Atendimentos na cidade de Fortaleza." : "Qualquer município diferente de Fortaleza."} Se o serviço for aprovado, a visita não é cobrada à parte.</CardDescription></CardHeader>
+    <CardContent className="space-y-4">
+      <p className="text-sm">Regra atual: cliente paga <strong>{formatBRL(current?.total_cents)}</strong> — técnico <strong>{formatBRL(current?.technician_fixed_cents)}</strong>, MaqnoLar <strong>{formatBRL(current?.company_fixed_cents)}</strong>.</p>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="space-y-2"><Label htmlFor={`${region}-total`}>Valor total da visita (R$)</Label><Input id={`${region}-total`} inputMode="decimal" value={total} onChange={(e) => setTotal(e.target.value)} /></div>
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-2"><Label htmlFor={`${region}-tech`}>Parte do técnico (R$)</Label><Input id={`${region}-tech`} inputMode="decimal" value={tecnico} onChange={(e) => setTecnico(e.target.value)} /></div>
+          <div className="space-y-2"><Label htmlFor={`${region}-company`}>Parte da MaqnoLar (R$)</Label><Input id={`${region}-company`} inputMode="decimal" value={empresa} onChange={(e) => setEmpresa(e.target.value)} /></div>
+        </div>
+        <Button type="submit" disabled={busy}>{busy ? "Salvando..." : `Salvar visita · ${label}`}</Button>
+      </form>
+    </CardContent>
+  </Card>;
 }
 
 function MaoObraRuleCard({ current, onDone }: { current?: SplitRule | undefined; onDone: () => void }) {
@@ -189,17 +146,15 @@ function MaoObraRuleCard({ current, onDone }: { current?: SplitRule | undefined;
       return;
     }
     setBusy(true);
-    const err = await replaceRule(current, {
-      kind: "mao_obra",
-      technician_percent: t,
-      company_percent: Math.round((100 - t) * 100) / 100,
-    });
+    const m = Math.round((100 - t) * 100) / 100;
+    try { validateSplitPercentages(t, m); } catch { setBusy(false); toast.error("As porcentagens devem totalizar 100%."); return; }
+    const { error: err } = await supabase.rpc("save_financial_rule", { _kind: "mao_obra", _region: "geral", _technician_percent: t, _company_percent: m });
     setBusy(false);
     if (err) {
-      toast.error(err);
+      toast.error(err.message);
       return;
     }
-    toast.success("Regra de mão de obra atualizada. Vale para os próximos atendimentos.");
+    toast.success("Regra de mão de obra atualizada. Atendimentos concluídos preservados.");
     setTecnico("");
     onDone();
   }
@@ -219,8 +174,8 @@ function MaoObraRuleCard({ current, onDone }: { current?: SplitRule | undefined;
         </p>
         <form onSubmit={submit} className="space-y-4">
           <div className="space-y-2">
-            <Label>Percentual do técnico (%)</Label>
-            <Input inputMode="decimal" placeholder="50" value={tecnico} onChange={(e) => setTecnico(e.target.value)} />
+            <Label htmlFor="labor-percent">Percentual do técnico (%)</Label>
+            <Input id="labor-percent" inputMode="decimal" placeholder="50" value={tecnico} onChange={(e) => setTecnico(e.target.value)} />
             <p className="text-xs text-muted-foreground">A MaqnoLar fica com o restante até completar 100%.</p>
           </div>
           <Button type="submit" disabled={busy}>

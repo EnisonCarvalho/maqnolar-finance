@@ -232,6 +232,20 @@
       "when": 1796937709011,
       "tag": "0032_keep_payment_fees_on_correction",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798420173809,
+      "tag": "0033_regional_visit_rules",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798420206077,
+      "tag": "0034_apply_current_regional_composition",
+      "breakpoints": true
     }
   ]
 }

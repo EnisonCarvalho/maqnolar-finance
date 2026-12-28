@@ -82,3 +82,18 @@ export const completeServiceWithValues = createServerFn({ method: "POST" })
     if (error) throw new Error(error.message);
     return { ok: true };
   });
+
+/** O leitor usa a cidade da OS e preserva a cópia de visitas já confirmadas. */
+export const getOrderVisitComposition = createServerFn({ method: "GET" })
+  .middleware([requireSupabaseAuth])
+  .inputValidator((input: { orderId: string }) => ({ orderId: orderId(input.orderId) }))
+  .handler(async ({ data, context }) => {
+    const { data: order, error } = await context.supabase.from("service_orders").select("cidade, order_financials(kind,total_cents,technician_share_cents,company_share_cents)").eq("id", data.orderId).single();
+    if (error || !order) throw new Error("Atendimento não encontrado.");
+    const fin = Array.isArray(order.order_financials) ? order.order_financials[0] : order.order_financials;
+    if (fin) return fin.kind === "visita" ? { totalCents: fin.total_cents, technicianShareCents: fin.technician_share_cents, companyShareCents: fin.company_share_cents, confirmed: true, region: null } : null;
+    const { data: rule, error: ruleError } = await context.supabase.rpc("get_financial_rule", { _kind: "visita", _city: order.cidade ?? "" });
+    if (ruleError) throw new Error(ruleError.message);
+    if (!rule || rule.technician_fixed_cents == null || rule.company_fixed_cents == null) throw new Error("Regra de visita não configurada.");
+    return { totalCents: rule.total_cents!, technicianShareCents: rule.technician_fixed_cents, companyShareCents: rule.company_fixed_cents, confirmed: false, region: rule.region };
+  });

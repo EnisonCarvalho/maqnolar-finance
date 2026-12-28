@@ -29,8 +29,8 @@ describe("Somente visita realizada", () => {
     expect(canConfirmVisit("servico_concluido", null)).toBe(false);
     expect(canConfirmVisit("visita_concluida", "2026-11-07T00:41:00Z")).toBe(false);
   });
-  it("aplica a regra fixa padrão de R$ 30 (20 técnico / 10 MaqnoLar)", () => {
-    expect(visitCompositionPreview(null)).toEqual({ totalCents: 3000, technicianShareCents: 2000, companyShareCents: 1000 });
+  it("não inventa valores quando a regra está ausente", () => {
+    expect(() => visitCompositionPreview(null)).toThrow("Regra de visita não configurada");
   });
   it("usa a cópia da regra vigente quando configurada", () => {
     expect(visitCompositionPreview({ technicianFixedCents: 2500, companyFixedCents: 1500 })).toEqual({ totalCents: 4000, technicianShareCents: 2500, companyShareCents: 1500 });

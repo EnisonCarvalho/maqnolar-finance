@@ -9,10 +9,11 @@ export function canConfirmVisit(status: string, confirmedAt: string | null): boo
   return !confirmedAt && status === "visita_concluida";
 }
 
-/** Regra fixa da visita (padrão R$ 30: R$ 20 técnico / R$ 10 MaqnoLar), com cópia da regra vigente. */
+/** Prévia da regra oficial de visita, sem valores alternativos fixos. */
 export function visitCompositionPreview(rule: { technicianFixedCents: number | null; companyFixedCents: number | null } | null | undefined) {
-  const technicianShareCents = rule?.technicianFixedCents ?? 2000;
-  const companyShareCents = rule?.companyFixedCents ?? 1000;
+  if (rule?.technicianFixedCents == null || rule.companyFixedCents == null) throw new Error("Regra de visita não configurada.");
+  const technicianShareCents = rule.technicianFixedCents;
+  const companyShareCents = rule.companyFixedCents;
   return { totalCents: technicianShareCents + companyShareCents, technicianShareCents, companyShareCents };
 }
 

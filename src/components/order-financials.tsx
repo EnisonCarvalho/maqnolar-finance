@@ -16,9 +16,10 @@ import { computeSettlement } from "@/lib/settlement-math";
 import { OrderPayments } from "@/components/order-payments";
 import { AccountSelect } from "@/components/finance-ui";
 import { useServerFn } from "@tanstack/react-start";
-import { confirmServiceComposition, confirmVisitComposition } from "@/lib/technician-service.functions";
+import { confirmServiceComposition, confirmVisitComposition, getOrderVisitComposition } from "@/lib/technician-service.functions";
 import { canConfirmServiceValues, canConfirmVisit, serviceCompositionPreview, visitCompositionPreview, paymentDetailsToInputs, paymentsPreview, reportedReaisToCents, serviceFinalizationPreview, type PaymentLineInput } from "@/lib/technician-service";
 import { FinalizationSummary, PaymentLinesEditor } from "@/components/payment-lines";
+import { ruleSnapshot } from "@/lib/financial-rules";
 import { supabase } from "@/integrations/supabase/client";
 
 const BUYER_LABELS: Record<string, string> = { maqnolar: "MaqnoLar", tecnico: "Técnico", outro: "Outro" };
@@ -196,10 +197,10 @@ function useLaborRule() {
     queryKey: ["composition-split-rule"],
     staleTime: 0,
     queryFn: async () => {
-      const now = new Date().toISOString();
-      const { data, error } = await supabase.from("split_rules").select("technician_percent, company_percent").eq("kind", "mao_obra").lte("valid_from", now).or(`valid_until.is.null,valid_until.gt.${now}`).order("valid_from", { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await supabase.rpc("get_financial_rule", { _kind: "mao_obra" });
       if (error) throw error;
-      return { technicianPercent: data?.technician_percent ?? 50, companyPercent: data?.company_percent ?? 50, technicianFixedCents: null, companyFixedCents: null };
+      if (!data) throw new Error("Regra de divisão não configurada.");
+      return ruleSnapshot(data);
     },
   });
 }
@@ -247,7 +248,7 @@ function FinalizeServiceForm({ orderId, totalCents, reportedParts, reportedPayme
     </div>
     <PaymentLinesEditor idPrefix={`fin-${orderId}`} totalCents={totalC} lines={payments} onChange={setPayments} />
     <div className="grid gap-1.5"><Label htmlFor={`warranty-${orderId}`}>Prazo de garantia (dias)</Label><Input id={`warranty-${orderId}`} inputMode="numeric" placeholder="90" value={warranty} onChange={(e) => setWarranty(e.target.value)} /></div>
-    <FinalizationSummary preview={preview} technicianLabel={`Ganho do técnico (${rule?.technicianPercent ?? 50}%)`} companyLabel={`Ganho da MaqnoLar (${rule?.companyPercent ?? 50}%) — entra em Receitas`} />
+    <FinalizationSummary preview={preview} technicianLabel={`Ganho do técnico (${rule?.technicianPercent ?? "—"}%)`} companyLabel={`Ganho da MaqnoLar (${rule?.companyPercent ?? "—"}%) — entra em Receitas`} />
     <p className="text-xs text-muted-foreground">O atendimento continua do técnico responsável. Somente o ganho da MaqnoLar vira receita; peças e taxas já são descontadas aqui e não voltam a ser descontadas no fluxo de caixa.</p>
     {validationError && <p role="alert" className="text-sm text-destructive">{validationError}</p>}
     {ruleError && <p role="alert" className="text-sm text-destructive">Não foi possível consultar a regra de divisão.</p>}
@@ -271,10 +272,10 @@ function CorrectionForm({ orderId, totalCents, partsCents, reportedParts = [], o
     queryKey: ["composition-split-rule"],
     staleTime: 0,
     queryFn: async () => {
-      const now = new Date().toISOString();
-      const { data, error } = await supabase.from("split_rules").select("technician_percent, company_percent").eq("kind", "mao_obra").lte("valid_from", now).or(`valid_until.is.null,valid_until.gt.${now}`).order("valid_from", { ascending: false }).limit(1).maybeSingle();
+      const { data, error } = await supabase.rpc("get_financial_rule", { _kind: "mao_obra" });
       if (error) throw error;
-      return { technicianPercent: data?.technician_percent ?? 50, companyPercent: data?.company_percent ?? 50, technicianFixedCents: null, companyFixedCents: null };
+      if (!data) throw new Error("Regra de divisão não configurada.");
+      return ruleSnapshot(data);
     },
   });
   let preview: ReturnType<typeof serviceCompositionPreview> | null = null;
@@ -301,11 +302,11 @@ function CorrectionForm({ orderId, totalCents, partsCents, reportedParts = [], o
       </div>
     )}
     <dl className="grid gap-2 border-y py-3 text-sm">
-      <div className="flex justify-between gap-2"><dt>Total cobrado (referência)</dt><dd className="font-semibold">{preview ? formatBRL(preview.totalCents) : "—"}</dd></div>
+      <div className="flex justify-between gap-2"><dt>Total cobrado (referência)</dt><dd className="font-semibold">{preview ? formatBRL(preview?.totalCents) : "—"}</dd></div>
       <div className="flex justify-between gap-2"><dt>− Peças</dt><dd className="font-semibold">{preview ? formatBRL(preview.partsCents) : "—"}</dd></div>
       <div className="flex justify-between gap-2"><dt>= Mão de obra</dt><dd className="font-semibold">{preview ? formatBRL(preview.laborCents) : "—"}</dd></div>
-      <div className="flex justify-between gap-2"><dt>Técnico ({rule?.technicianPercent ?? 50}%)</dt><dd className="font-semibold">{preview ? formatBRL(preview.technicianShareCents) : "—"}</dd></div>
-      <div className="flex justify-between gap-2"><dt>MaqnoLar ({rule?.companyPercent ?? 50}%) — entra em Receitas</dt><dd className="font-semibold">{preview ? formatBRL(preview.companyShareCents) : "—"}</dd></div>
+      <div className="flex justify-between gap-2"><dt>Técnico ({rule?.technicianPercent ?? "—"}%)</dt><dd className="font-semibold">{preview ? formatBRL(preview?.technicianShareCents) : "—"}</dd></div>
+      <div className="flex justify-between gap-2"><dt>MaqnoLar ({rule?.companyPercent ?? "—"}%) — entra em Receitas</dt><dd className="font-semibold">{preview ? formatBRL(preview?.companyShareCents) : "—"}</dd></div>
     </dl>
     <p className="text-xs text-muted-foreground">Ao confirmar, a OS é finalizada como serviço. Somente a parte da MaqnoLar vira receita; nenhum recebimento ou repasse é registrado.</p>
     {validationError && <p role="alert" className="text-sm text-destructive">{validationError}</p>}
@@ -315,21 +316,15 @@ function CorrectionForm({ orderId, totalCents, partsCents, reportedParts = [], o
   </form>;
 }
 
-/** Confirmação de "somente visita": usa a regra fixa vigente (padrão R$ 30 = R$ 20 técnico / R$ 10 MaqnoLar). */
+/** Confirmação da visita pela cidade da OS, usando a regra oficial. */
 function VisitConfirmForm({ orderId, onDone }: { orderId: string; onDone: () => Promise<void> }) {
   const confirm = useServerFn(confirmVisitComposition);
+  const getVisit = useServerFn(getOrderVisitComposition);
   const queryClient = useQueryClient();
-  const { data: rule, isPending: rulePending, isError: ruleError } = useQuery({
-    queryKey: ["visit-split-rule"],
-    staleTime: 0,
-    queryFn: async () => {
-      const now = new Date().toISOString();
-      const { data, error } = await supabase.from("split_rules").select("technician_fixed_cents, company_fixed_cents").eq("kind", "visita").lte("valid_from", now).or(`valid_until.is.null,valid_until.gt.${now}`).order("valid_from", { ascending: false }).limit(1).maybeSingle();
-      if (error) throw error;
-      return { technicianFixedCents: data?.technician_fixed_cents ?? null, companyFixedCents: data?.company_fixed_cents ?? null };
-    },
+  const { data: preview, isPending: rulePending, isError: ruleError, error } = useQuery({
+    queryKey: ["visit-split-rule", orderId], staleTime: 0,
+    queryFn: () => getVisit({ data: { orderId } }),
   });
-  const preview = visitCompositionPreview(rule);
   const mutation = useMutation({
     mutationFn: () => confirm({ data: { orderId } }),
     onSuccess: async () => { toast.success("Visita confirmada."); await onDone(); await queryClient.invalidateQueries(); },
@@ -338,13 +333,14 @@ function VisitConfirmForm({ orderId, onDone }: { orderId: string; onDone: () => 
   return (
     <div className="grid gap-3">
       <p className="text-sm text-muted-foreground">O técnico marcou somente visita realizada. A confirmação aplica a regra de visita vigente e finaliza o atendimento, sem gerar recebimentos ou repasses automáticos.</p>
+      <p className="text-sm font-medium">{preview?.region === "fortaleza" ? "Fortaleza" : "Demais cidades"}</p>
       <dl className="grid gap-2 border-y py-3 text-sm">
-        <div className="flex justify-between gap-2"><dt>Valor da visita</dt><dd className="font-semibold">{formatBRL(preview.totalCents)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>Técnico</dt><dd className="font-semibold">{formatBRL(preview.technicianShareCents)}</dd></div>
-        <div className="flex justify-between gap-2"><dt>MaqnoLar</dt><dd className="font-semibold">{formatBRL(preview.companyShareCents)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Valor da visita</dt><dd className="font-semibold">{formatBRL(preview?.totalCents)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>Técnico</dt><dd className="font-semibold">{formatBRL(preview?.technicianShareCents)}</dd></div>
+        <div className="flex justify-between gap-2"><dt>MaqnoLar</dt><dd className="font-semibold">{formatBRL(preview?.companyShareCents)}</dd></div>
       </dl>
-      {ruleError && <p role="alert" className="text-sm text-destructive">Não foi possível consultar a regra de visita.</p>}
-      <Button disabled={mutation.isPending || rulePending || ruleError} onClick={() => mutation.mutate()}>{mutation.isPending ? "Confirmando…" : "Confirmar"}</Button>
+      {ruleError && <p role="alert" className="text-sm text-destructive">{error instanceof Error ? error.message : "Não foi possível consultar a regra de visita."}</p>}
+      <Button disabled={mutation.isPending || rulePending || ruleError || !preview} onClick={() => mutation.mutate()}>{mutation.isPending ? "Confirmando…" : "Confirmar"}</Button>
     </div>
   );
 }

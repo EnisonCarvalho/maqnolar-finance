@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
 import { toast } from "sonner";
 import { CheckCircle2, MessageCircle, Plus, SearchCheck, Trash2, Wrench } from "lucide-react";
@@ -9,7 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useSession } from "@/hooks/use-session";
 import { changeOrderStatus } from "@/lib/orders.functions";
-import { completeServiceWithValues } from "@/lib/technician-service.functions";
+import { completeServiceWithValues, getOrderVisitComposition } from "@/lib/technician-service.functions";
 import { completionPreview, emptyPaymentLine, paymentsPreview, technicianStep, type PaymentLineInput } from "@/lib/technician-service";
 import { PaymentLinesEditor } from "@/components/payment-lines";
 import { formatBRL } from "@/lib/format";
@@ -32,12 +32,18 @@ function summaryFromOrder(o: StepOrder, override?: Partial<CompletionSummaryInpu
   };
 }
 
+function useVisitPreview(order: StepOrder) {
+  const getVisit = useServerFn(getOrderVisitComposition);
+  return useQuery({ queryKey: ["visit-split-rule", order.id], staleTime: 0, enabled: ["servico_em_andamento", "visita_concluida", "finalizado"].includes(order.status), queryFn: () => getVisit({ data: { orderId: order.id } }) }).data;
+}
+
 /** Botão para compartilhar o resumo da OS concluída (abre o WhatsApp, o técnico revisa e envia). */
 export function ShareWhatsAppButton({ order }: { order: StepOrder }) {
+  const visit = useVisitPreview(order);
   if (order.status !== "visita_concluida" && order.status !== "servico_concluido" && order.status !== "finalizado" && order.status !== "aguardando_pagamento") return null;
   return (
     <Button asChild variant="outline" className="min-h-11">
-      <a href={whatsappLink(completionSummaryText(summaryFromOrder(order)))} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-1 h-4 w-4" />Compartilhar no WhatsApp</a>
+      <a href={whatsappLink(completionSummaryText(summaryFromOrder(order, { visit: visit ?? null, ...(visit?.confirmed ? { kind: "visita" } : {}) })))} target="_blank" rel="noopener noreferrer"><MessageCircle className="mr-1 h-4 w-4" />Compartilhar no WhatsApp</a>
     </Button>
   );
 }
@@ -66,6 +72,7 @@ export function TechnicianStepActions({ order }: { order: StepOrder }) {
   const { data: session } = useSession();
   const queryClient = useQueryClient();
   const updateStatus = useServerFn(changeOrderStatus);
+  const visit = useVisitPreview(order);
   const [completeOpen, setCompleteOpen] = useState(false);
   const [share, setShare] = useState<CompletionSummaryInput | null>(null);
   const refresh = () => Promise.all([
@@ -76,7 +83,7 @@ export function TechnicianStepActions({ order }: { order: StepOrder }) {
     mutationFn: (status: OrderStatus) => updateStatus({ data: { orderId: order.id, status } }),
     onSuccess: async (_r, status) => {
       toast.success("Atualização registrada.");
-      if (status === "visita_concluida") setShare(summaryFromOrder(order, { kind: "visita", completedAt: new Date().toISOString() }));
+      if (status === "visita_concluida") setShare(summaryFromOrder(order, { kind: "visita", visit: visit ?? null, completedAt: new Date().toISOString() }));
       await refresh();
     },
     onError: (e) => toast.error(e instanceof Error ? e.message : "Não foi possível atualizar."),
@@ -93,7 +100,7 @@ export function TechnicianStepActions({ order }: { order: StepOrder }) {
       )}
       {step === "concluir" && (
         <>
-          <Button className="min-h-11" variant="outline" disabled={busy} onClick={() => statusMutation.mutate("visita_concluida")}><SearchCheck className="mr-1 h-4 w-4" />Somente visita realizada</Button>
+          <Button className="min-h-11" variant="outline" disabled={busy} onClick={() => statusMutation.mutate("visita_concluida")}><SearchCheck className="mr-1 h-4 w-4" />Somente visita realizada{visit && !visit.confirmed ? ` · ${visit.region === "fortaleza" ? "Fortaleza" : "Demais cidades"} · ${formatBRL(visit.totalCents)}` : ""}</Button>
           <Button className="min-h-11" disabled={busy} onClick={() => setCompleteOpen(true)}><CheckCircle2 className="mr-1 h-4 w-4" />Serviço concluído</Button>
           <CompleteServiceDialog order={order} open={completeOpen} onOpenChange={setCompleteOpen} onDone={async (r) => { setShare(summaryFromOrder(order, { kind: "servico", completedAt: new Date().toISOString(), totalCents: r.totalCents, parts: r.parts })); await refresh(); }} />
         </>

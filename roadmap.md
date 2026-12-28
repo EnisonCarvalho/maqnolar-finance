@@ -1,5 +1,11 @@
 # Roadmap
 
+## Visitas regionais e configuração oficial
+- [ ] Salvar regras atomicamente e preservar históricos.
+- [ ] Aplicar regras por cidade em confirmação, orçamento e resumos.
+- [ ] Validar duas regiões, reajuste e telas mobile.
+
+
 ## Correção de OS confirmada e versões de notas — 22/11/2026
 - [x] Reutilizar Editar para correção administrativa atômica, sem mudar status, com confirmação, motivo e histórico; declaração original do técnico preservada.
 - [x] Recalcular a apuração existente pela regra da OS e preservar versões anteriores da nota com o mesmo número; Ver/Baixar compartilham a versão atual nas duas telas.

@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import { calcQuoteTotals, type QuotePartInput } from "@/lib/quote-math";
 import { splitLabor, type SplitRuleSnapshot } from "@/lib/settlement-math";
+import { ruleSnapshot } from "@/lib/financial-rules";
 import { ORDER_STATUSES, type OrderStatus } from "@/lib/order-status";
 import { completionPreview, technicianStep } from "@/lib/technician-service";
 import type { Database } from "@/integrations/supabase/types";
@@ -489,6 +490,14 @@ export const decideQuote = createServerFn({ method: "POST" })
     if (quote.status !== "enviado" && quote.status !== "rascunho") {
       throw new Error("Este orçamento já foi decidido ou substituído.");
     }
+    const { data: orderCity } = await context.supabase.from("service_orders").select("cidade").eq("id", quote.order_id).single();
+    const needsRule = data.decision === "aprovado" || data.billVisit;
+    const { data: rule, error: ruleError } = needsRule
+      ? await context.supabase.rpc("get_financial_rule", { _kind: data.decision === "aprovado" ? "mao_obra" : "visita", _city: orderCity?.cidade ?? "" })
+      : { data: null, error: null };
+    throwIfError(ruleError);
+    if (needsRule && !rule) throw new Error("Regra financeira não configurada.");
+
     const { error } = await context.supabase
       .from("quotes")
       .update({ status: data.decision })
@@ -497,31 +506,18 @@ export const decideQuote = createServerFn({ method: "POST" })
     const orderPatch: OrderUpdate = {
       status: data.decision === "aprovado" ? "orcamento_aprovado" : "orcamento_recusado",
     };
-    // Orçamento recusado: visita pode ser marcada como cobrável (R$ 30: R$ 20 técnico / R$ 10 MaqnoLar).
+    // Visita cobrável usa a regra regional vigente.
     // Orçamento aprovado: taxa de visita não é somada ao valor do orçamento.
     if (data.decision === "recusado") orderPatch.visit_billable = data.billVisit;
     if (data.decision === "aprovado") orderPatch.visit_billable = false;
     await context.supabase.from("service_orders").update(orderPatch).eq("id", quote.order_id);
 
     // Composição financeira com cópia da regra vigente (histórico preservado).
-    const { data: rule } = await context.supabase
-      .from("split_rules")
-      .select("kind, technician_percent, company_percent, technician_fixed_cents, company_fixed_cents")
-      .eq("kind", data.decision === "aprovado" ? "mao_obra" : "visita")
-      .lte("valid_from", new Date().toISOString())
-      .order("valid_from", { ascending: false })
-      .limit(1)
-      .maybeSingle();
 
     if (data.decision === "aprovado") {
       // Orçamento aprovado: a visita não é cobrada novamente — remove composição de visita existente.
       await context.supabase.from("order_financials").delete().eq("order_id", quote.order_id).eq("kind", "visita");
-      const snapshot: SplitRuleSnapshot = {
-        technicianPercent: rule?.technician_percent ?? null,
-        companyPercent: rule?.company_percent ?? null,
-        technicianFixedCents: rule?.technician_fixed_cents ?? null,
-        companyFixedCents: rule?.company_fixed_cents ?? null,
-      };
+      const snapshot: SplitRuleSnapshot = ruleSnapshot(rule!);
       const shares = splitLabor(quote.labor_cents, snapshot);
       const { error: finErr } = await context.supabase.from("order_financials").upsert(
         {
@@ -544,12 +540,7 @@ export const decideQuote = createServerFn({ method: "POST" })
       );
       throwIfError(finErr);
     } else if (data.billVisit) {
-      const snapshot: SplitRuleSnapshot = {
-        technicianPercent: rule?.technician_percent ?? null,
-        companyPercent: rule?.company_percent ?? null,
-        technicianFixedCents: rule?.technician_fixed_cents ?? null,
-        companyFixedCents: rule?.company_fixed_cents ?? null,
-      };
+      const snapshot: SplitRuleSnapshot = ruleSnapshot(rule!);
       const shares = splitLabor(0, snapshot);
       const visitTotal = shares.technicianShareCents + shares.companyShareCents;
       const { error: finErr } = await context.supabase.from("order_financials").upsert(
