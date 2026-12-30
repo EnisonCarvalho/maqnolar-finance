@@ -269,13 +269,13 @@ function CorrectionForm({ orderId, totalCents, partsCents, reportedParts = [], o
   const confirm = useServerFn(confirmServiceComposition);
   const queryClient = useQueryClient();
   const { data: rule, isPending: rulePending, isError: ruleError } = useQuery({
-    queryKey: ["composition-split-rule"],
+    queryKey: ["composition-split-rule", orderId],
     staleTime: 0,
     queryFn: async () => {
-      const { data, error } = await supabase.rpc("get_financial_rule", { _kind: "mao_obra" });
+      const { data, error } = await supabase.from("order_financials").select("rule_technician_percent,rule_company_percent").eq("order_id", orderId).single();
       if (error) throw error;
-      if (!data) throw new Error("Regra de divisão não configurada.");
-      return ruleSnapshot(data);
+      if (data.rule_technician_percent == null || data.rule_company_percent == null) throw new Error("Regra histórica não encontrada.");
+      return { technicianPercent: data.rule_technician_percent, companyPercent: data.rule_company_percent, technicianFixedCents: null, companyFixedCents: null };
     },
   });
   let preview: ReturnType<typeof serviceCompositionPreview> | null = null;
