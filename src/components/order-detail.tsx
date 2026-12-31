@@ -21,6 +21,7 @@ import { OrderFinancials, CompositionForm } from "@/components/order-financials"
 import { WarrantyNoteActions } from "@/components/warranty-note-dialog";
 import { changeOrderStatus, addOrderNote, createQuote, decideQuote, scheduleOrder } from "@/lib/orders.functions";
 import { calcQuoteTotals } from "@/lib/quote-math";
+import { VisitValue } from "@/components/visit-value";
 import { TechnicianStepActions } from "@/components/technician-step-actions";
 
 function formatDateTimeBR(iso: string | null | undefined): string {
@@ -155,7 +156,7 @@ export function OrderDetailSheet({ orderId, onClose, isAdmin }: Props) {
               </section>
               {order.visit_billable && (
                 <Badge variant="outline" className="w-fit border-amber-500 text-amber-600 dark:text-amber-400">
-                  Visita cobrável (R$ 30,00 — R$ 20,00 técnico / R$ 10,00 MaqnoLar)
+                  Visita cobrável (<VisitValue orderId={order.id} />)
                 </Badge>
               )}
 
@@ -301,7 +302,7 @@ export function OrderDetailSheet({ orderId, onClose, isAdmin }: Props) {
                 </AlertDialogHeader>
                 <label className="flex items-center gap-2 text-sm">
                   <Checkbox checked={billVisit} onCheckedChange={(v) => setBillVisit(v === true)} />
-                  Cobrar taxa de visita (R$ 30,00)
+                  Cobrar taxa de visita (<VisitValue orderId={order.id} />)
                 </label>
                 <AlertDialogFooter>
                   <AlertDialogCancel>Voltar</AlertDialogCancel>

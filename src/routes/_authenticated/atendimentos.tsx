@@ -15,6 +15,7 @@ import { useSession } from "@/hooks/use-session";
 import { ordersQuery, techniciansQuery, type OrderRow } from "@/lib/orders-queries";
 import { ORDER_STATUSES, ORDER_STATUS_LABELS, ORDER_STATUS_COLORS } from "@/lib/order-status";
 import { formatBRL } from "@/lib/format";
+import { VisitValue } from "@/components/visit-value";
 import { OrderFormDialog } from "@/components/order-form";
 import { OrderDetailSheet, formatDateTimeBR } from "@/components/order-detail";
 
@@ -268,7 +269,7 @@ function AtendimentosPage() {
 }
 
 function ReportedSummary({ o }: { o: OrderRow }) {
-  if (o.status === "visita_concluida") return <p className="mt-1 text-xs text-muted-foreground">Somente visita · R$ 30,00 (20/10){o.financial_confirmed_at ? " · confirmada" : ""}</p>;
+  if (o.status === "visita_concluida") return <p className="mt-1 text-xs text-muted-foreground">Somente visita · <VisitValue orderId={o.id} />{o.financial_confirmed_at ? " · confirmada" : ""}</p>;
   if (o.technician_reported_cents == null) return null;
   const parts = Array.isArray(o.technician_reported_parts) ? (o.technician_reported_parts as { description: string; cents: number }[]) : [];
   return (

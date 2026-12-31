@@ -141,7 +141,7 @@ function MaoObraRuleCard({ current, onDone }: { current?: SplitRule | undefined;
   async function submit(e: FormEvent) {
     e.preventDefault();
     const t = Number(tecnico.replace(",", "."));
-    if (!Number.isFinite(t) || t < 0 || t > 100) {
+    if (!tecnico.trim() || !Number.isFinite(t) || t < 0 || t > 100) {
       toast.error("Informe um percentual entre 0 e 100.");
       return;
     }

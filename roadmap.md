@@ -1,9 +1,9 @@
 # Roadmap
 
 ## Visitas regionais e configuração oficial
-- [ ] Salvar regras atomicamente e preservar históricos.
-- [ ] Aplicar regras por cidade em confirmação, orçamento e resumos.
-- [ ] Validar duas regiões, reajuste e telas mobile.
+- [x] Salvar regras atomicamente e preservar históricos.
+- [x] Aplicar regras por cidade em confirmação, orçamento e resumos.
+- [x] Validar duas regiões no servidor e prévias reais/simuladas na interface; soma bloqueada em 360/390/430/768/1440px. Reajuste pela interface simulado, sem confirmação de OS nem reajuste real gravados.
 
 
 ## Correção de OS confirmada e versões de notas — 22/11/2026
